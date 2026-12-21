@@ -26,7 +26,7 @@ OUT_DIR="${OUT_DIR:-$WS_ROOT/out-release}"
 
 VARIANT="${VARIANT:-bakasu}"
 LTO_MODE="${LTO_MODE:-full}"
-LOCALVERSION="${LOCALVERSION:--FirstKernel}"
+LOCALVERSION="${LOCALVERSION:--android17-6.18-2026-12_r4}"
 STAGE="${STAGE:-all}"
 KV="$(awk '/^VERSION =/{v=$3} /^PATCHLEVEL =/{p=$3} /^SUBLEVEL =/{s=$3} END{print v"."p"."s}' "$COMMON/Makefile")"
 if [ "$LOCALVERSION" = "-android17-8-gauto" ] || [ "$LOCALVERSION" = "-android17-8" ]; then
