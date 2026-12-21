@@ -278,6 +278,15 @@ struct disp_wp_info { struct disp_base base; __u32 info_len; char __user *info; 
 /* the 13 Pro's disp_fps_info is 28 bytes (its GET_FPS ioctl size is 0x1c); extra words are 0 here */
 struct disp_fps_info { struct disp_base base; __u32 fps; __u32 reserved[4]; };
 struct disp_event_req { struct disp_base base; __u32 type; };
+struct disp_manufacturer_info_req {
+	struct disp_base base;
+	char __user *wp_info;
+	char __user *maxbrightness;
+	char __user *manufacturer_time;
+	__u32 wp_info_len;
+	__u32 max_brightness_len;
+	__u32 manufacturer_time_len;
+};
 struct disp_event { __s32 disp_id; __u32 type; __u32 length; };
 struct disp_event_resp { struct disp_event base; __u8 data[]; };
 struct disp_dsi_cmd_req {
@@ -302,6 +311,8 @@ struct disp_dsi_cmd_req {
 #define MI_DISP_IOCTL_WRITE_DSI_CMD       _IOW('D', 0x09, struct disp_dsi_cmd_req)
 #define MI_DISP_IOCTL_READ_DSI_CMD       _IOWR('D', 0x0A, struct disp_dsi_cmd_req)
 #define MI_DISP_IOCTL_GET_BRIGHTNESS      _IOR('D', 0x0B, struct disp_brightness_req)
+#define MI_DISP_IOCTL_GET_FEATURE         _IOWR('D', 0x0C, struct disp_feature_req)
+#define MI_DISP_IOCTL_GET_MANUFACTURER_INFO _IOWR('D', 0x0D, struct disp_manufacturer_info_req)
 #define MI_DISP_IOCTL_SET_LOCAL_HBM       _IOW('D', 0x0E, struct disp_local_hbm_req)
 
 #define MI_DISP_IOCTL_NR_MAX 0x13          /* covers the 13 Pro extras up to setDpInRequest (0x12) */
@@ -3742,6 +3753,20 @@ static long k618_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		r->brightness_clone = disp_ok(disp_id) ? g_mi->brightness_clone[disp_id] : 0;
 		break;
 	}
+	case _IOC_NR(MI_DISP_IOCTL_GET_FEATURE): {
+		struct disp_feature_req *r = (void *)kdata;
+
+		if (!disp_ok(r->base.disp_id) || r->feature_id >= DISP_FEATURE_MAX) {
+			rc = -EINVAL;
+			break;
+		}
+		r->feature_val = g_mi->feature_val[r->base.disp_id][r->feature_id];
+		break;
+	}
+	case _IOC_NR(MI_DISP_IOCTL_GET_MANUFACTURER_INFO):
+		/* stock 5.15 returns -EINVAL here: the panel DT has no manufacturer info */
+		rc = -EINVAL;
+		break;
 	case _IOC_NR(MI_DISP_IOCTL_GET_FPS): {
 		struct disp_fps_info *r = (void *)kdata;
 
