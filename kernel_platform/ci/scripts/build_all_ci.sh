@@ -147,6 +147,7 @@ cp -f "$ASSETS/gki_618.config" "$OUT/.config"
   --set-str DEFAULT_NET_SCH "fq" \
   --enable MEMCG \
   --enable MEMCG_V1 \
+  --enable TMPFS_POSIX_ACL \
   --enable LRU_GEN \
   --enable LRU_GEN_ENABLED \
   --enable SM6225_MM_CUSHION \
