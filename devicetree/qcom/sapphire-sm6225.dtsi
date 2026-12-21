@@ -78,6 +78,21 @@
 		pinctrl-4 = <&fingerprints_pwr_high>;
 		pinctrl-5 = <&fingerprints_pwr_low>;
 		status = "okay";
+	fpc1020 {
+		compatible = "fpc,fpc1020";
+		fpc,gpio_irq = <&tlmm 83 0>;
+		fpc,gpio_rst = <&tlmm 104 0>;
+		fpc,gpio_vdd_for_plsensor = <&tlmm 65 0>;
+		vdd_ana-supply = <&pm6125_l9>;
+		vcc_spi-supply = <&pm6125_l9>;
+		vdd_io-supply = <&pm6125_l9>;
+		pinctrl-names = "fpc1020_reset_reset", "fpc1020_reset_active", "fpc1020_irq_active";
+		pinctrl-0 = <&fingerprints_reset_low>;
+		pinctrl-1 = <&fingerprints_reset_high>;
+		pinctrl-2 = <&fingerprints_eint_default>;
+		fpc,enable-wakeup;
+		status = "okay";
+		};
 	};
 };
 
