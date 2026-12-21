@@ -703,7 +703,7 @@ static int fpc1020_probe(struct platform_device *pdev)
 	
 	//p = strstr(fingerprint_sensor, "fpc");
   	
-	if (fpsensor == 2) {
+	if (fpsensor == 0) {
   		pr_err("This is fpc fingerprint\n");
 		dev_err(dev, "fpsensor is %d\n", fpsensor);
   	} else {
