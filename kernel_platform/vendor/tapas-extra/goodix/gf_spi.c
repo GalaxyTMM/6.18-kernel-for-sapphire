@@ -815,7 +815,7 @@ static int gf_probe(struct platform_device *pdev)
 	INIT_WORK(&gf_dev->work, notification_work);
 #endif
 	//p = strstr(fingerprint_sensor, "gdx");
-	if (fpsensor == 0) {
+	if (fpsensor == 1) {
   		pr_err("This is goodix fingerprint\n");
           	pr_err("fpsensor is %d\n", fpsensor);
   	} else {
