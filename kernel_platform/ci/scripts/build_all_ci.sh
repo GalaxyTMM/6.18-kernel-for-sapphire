@@ -28,6 +28,7 @@ VARIANT="${VARIANT:-bakasu}"
 LTO_MODE="${LTO_MODE:-full}"
 LOCALVERSION="${LOCALVERSION:--FirstKernel}"
 STAGE="${STAGE:-all}"
+KV="$(awk '/^VERSION =/{v=$3} /^PATCHLEVEL =/{p=$3} /^SUBLEVEL =/{s=$3} END{print v"."p"."s}' "$COMMON/Makefile")"
 if [ "$LOCALVERSION" = "-android17-8-gauto" ] || [ "$LOCALVERSION" = "-android17-8" ]; then
   GSHA="$(git -C "$WS_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo '000000000000')"
   LOCALVERSION="-android17-8-g${GSHA}"
