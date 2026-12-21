@@ -133,6 +133,22 @@ split_boot() {
     case $? in
       1) splitfail=1;;
     esac;
+        if [ "$splitfail" ] && grep -q VENDOR_BOOT_HDR infotmp; then
+      # sapphire ColorOS17: vendor ramdisk table entry is shorter than the stream; re-extract by header ramdisk_size
+      magiskboot unpack -n -h $BOOTIMG 2>&1 | tee infotmp >&2;
+      case $? in
+        1) ;;
+        *) splitfail=;;
+      esac;
+      if [ ! "$splitfail" ] && [ -d vendor_ramdisk ]; then
+        _psz=$(grep PAGESIZE infotmp | sed -n 's;.*\[\(.*\)\];\1;p');
+        _rsz=$(grep RAMDISK_SZ infotmp | sed -n 's;.*\[\(.*\)\];\1;p');
+        for _f in vendor_ramdisk/*.cpio; do
+          dd if=$BOOTIMG of=$_f bs=1 skip=$_psz count=$_rsz 2>/dev/null;
+          magiskboot decompress $_f $_f.plain && mv -f $_f.plain $_f;
+        done;
+      fi;
+    fi;
   fi;
 
   if [ $? != 0 -o "$splitfail" ]; then
