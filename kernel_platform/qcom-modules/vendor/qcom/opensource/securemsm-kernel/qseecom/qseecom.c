@@ -9722,6 +9722,15 @@ static int qseecom_init_control(void)
 		return rc;
 	}
 	qseecom.qsee_version = resp.result;
+	if (qseecom.qsee_version < QSEE_VERSION_40)
+		/*
+		 * khaje TZ firmware reports QSEE 1.4.2 (0x1402000) on
+		 * stock 5.15. With the 6.18 soc qcom_scm the info query
+		 * above returns 0, which would select the 32-bit ABI
+		 * branches all over this driver and make TZ reject
+		 * send_cmd with -EINVAL. Pin the stock value.
+		 */
+		qseecom.qsee_version = 0x1402000;
 	atomic_set(&qseecom.qseecom_state, QSEECOM_STATE_NOT_READY);
 	init_waitqueue_head(&qseecom.app_block_wq);
 	qseecom.whitelist_support = true;
