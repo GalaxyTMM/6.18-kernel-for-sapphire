@@ -77,6 +77,56 @@ MODULE_PARM_DESC(k618_bl_level, "brightness to set when the panel comes up (0: l
 
 #define DSI_PANEL_DEFAULT_LABEL  "Default dsi panel"
 
+/* Longcheer/Xiaomi: panel name + white point info exported via
+ * /sys/android_lcd (stock 5.15 dsi_panel.c). The fingerprint HAL
+ * reads lc_wp_info as its display_id for the first TA command;
+ * without it the TA rejects send_cmd with -EINVAL. */
+char g_lcd_id[128] = DSI_PANEL_DEFAULT_LABEL;
+static char lc_wp_info[128];
+module_param_string(dsi_display_wp, lc_wp_info, sizeof(lc_wp_info), 0644);
+
+static ssize_t lcd_name_show(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", g_lcd_id);
+}
+
+static ssize_t lc_wp_info_show(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", lc_wp_info);
+}
+
+static struct kobj_attribute dev_attr_lcd_name =
+		__ATTR(lcd_name, 0644, lcd_name_show, NULL);
+static struct kobj_attribute dev_attr_lc_wp_info =
+		__ATTR(lc_wp_info, 0644, lc_wp_info_show, NULL);
+
+static struct kobject *msm_lcd_name;
+
+static void msm_lcd_name_create_sysfs(void)
+{
+	int ret;
+
+	msm_lcd_name = kobject_create_and_add("android_lcd", NULL);
+	if (!msm_lcd_name) {
+		DSI_ERR("msm_lcd_name_create_sysfs_ failed\n");
+		return;
+	}
+
+	ret = sysfs_create_file(msm_lcd_name, &dev_attr_lcd_name.attr);
+	if (ret) {
+		DSI_ERR("%s failed \n", __func__);
+		kobject_del(msm_lcd_name);
+	}
+
+	ret = sysfs_create_file(msm_lcd_name, &dev_attr_lc_wp_info.attr);
+	if (ret) {
+		DSI_ERR("%s failed lc_wp_info\n", __func__);
+		kobject_del(msm_lcd_name);
+	}
+}
+
 #define DEFAULT_PANEL_JITTER_NUMERATOR		2
 #define DEFAULT_PANEL_JITTER_DENOMINATOR	1
 #define DEFAULT_PANEL_JITTER_ARRAY_SIZE		2
@@ -5890,6 +5940,9 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 				"qcom,mdss-dsi-panel-name", NULL);
 	if (!panel->name)
 		panel->name = DSI_PANEL_DEFAULT_LABEL;
+
+	strscpy(g_lcd_id, panel->name, sizeof(g_lcd_id));
+	msm_lcd_name_create_sysfs();
 
 #if defined(CONFIG_PXLW_IRIS)
 	iris_query_capability(panel);

@@ -2219,6 +2219,15 @@ void k618_mi_disp_panel_off(struct dsi_panel *panel)
 	if (g_mi) {
 		g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_HBM] = 0;
 		g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_PEAK_HDR_MODE] = 0;
+		/*
+		 * Also drop FOD/HBM feature state on panel off: the
+		 * fingerprint HAL dies mid-FOD on this port and never
+		 * clears HBM_FOD/LOCAL_HBM, which would suppress every
+		 * 51h backlight write after wake (black screen with a
+		 * live panel). The next FOD session re-sets them.
+		 */
+		g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_HBM_FOD] = 0;
+		g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_LOCAL_HBM] = 0;
 	}
 }
 
