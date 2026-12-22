@@ -3851,6 +3851,10 @@ static int __qseecom_send_cmd(struct qseecom_dev_handle *data,
 	else
 		*(uint32_t *)cmd_buf = QSEOS_CLIENT_SEND_DATA_COMMAND_WHITELIST;
 
+	pr_info("send_cmd app=%s ver=0x%x whitelist=%d legacy=%d\n",
+		data->client.app_name, qseecom.qsee_version,
+		qseecom.whitelist_support, data->use_legacy_cmd);
+
 	if (data->client.dmabuf) {
 		ret = qseecom_dmabuf_cache_operations(data->client.dmabuf,
 					QSEECOM_CACHE_CLEAN);
@@ -9751,6 +9755,8 @@ static int qseecom_init_control(void)
 	qseecom.commonlib64_loaded = false;
 	qseecom.commonlib_loaded_by_hostvm = false;
 	qseecom.whitelist_support = qseecom_check_whitelist_feature();
+	/* khaje TZ rejects the whitelist send_cmd (-22 in dmesg); legacy send is proven on this firmware */
+	qseecom.whitelist_support = false;
 
 	return rc;
 }
