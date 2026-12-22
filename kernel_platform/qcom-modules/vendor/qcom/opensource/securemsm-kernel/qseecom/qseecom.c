@@ -752,18 +752,15 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 				desc.args[1] = req_64bit->sb_ptr;
 				desc.args[2] = req_64bit->sb_len;
 			}
-			/*
-			 * khaje TZ has no smcinvoke listeners: stock gets
-			 * -EIO here and falls back to the legacy SMC below.
-			 * With the 6.18 soc qcom_scm the smcinvoke call
-			 * returns 0 spuriously, so the listener is never
-			 * registered in TZ (TA send_cmd then fails -22 and
-			 * gatekeeper listener ops hang at unlock). Go
-			 * straight to the legacy registration, as stock does.
-			 */
-			qseecom.smcinvoke_support = false;
-			smc_id = TZ_OS_REGISTER_LISTENER_ID;
+			qseecom.smcinvoke_support = true;
+			smc_id = TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
 			ret = __qseecom_scm_call2_locked(smc_id, &desc);
+			if (ret == -EIO) {
+				/* smcinvoke is not supported */
+				qseecom.smcinvoke_support = false;
+				smc_id = TZ_OS_REGISTER_LISTENER_ID;
+				ret = __qseecom_scm_call2_locked(smc_id, &desc);
+			}
 			break;
 		}
 		case QSEOS_DEREGISTER_LISTENER: {
@@ -3854,12 +3851,6 @@ static int __qseecom_send_cmd(struct qseecom_dev_handle *data,
 	else
 		*(uint32_t *)cmd_buf = QSEOS_CLIENT_SEND_DATA_COMMAND_WHITELIST;
 
-	pr_info("send_cmd app=%s ver=0x%x whitelist=%d legacy=%d req=%p len=%u rsp=%p len=%u phys=%d\n",
-		data->client.app_name, qseecom.qsee_version,
-		qseecom.whitelist_support, data->use_legacy_cmd,
-		req->cmd_req_buf, req->cmd_req_len, req->resp_buf,
-		req->resp_len, is_phys_adr);
-
 	if (data->client.dmabuf) {
 		ret = qseecom_dmabuf_cache_operations(data->client.dmabuf,
 					QSEECOM_CACHE_CLEAN);
@@ -4452,9 +4443,6 @@ static int __qseecom_send_modfd_cmd(struct qseecom_dev_handle *data,
 		pr_err("Failed to allocate coherent buf, ret %d\n", ret);
 		return ret;
 	}
-	pr_info("modfd app=%s coherent pa=%pa va=%p total=%u\n",
-		data->client.app_name, &pa, va, req.cmd_req_len + req.resp_len);
-
 	req.cmd_req_buf = va;
 	send_cmd_req.cmd_req_buf = (void *)pa;
 
