@@ -424,12 +424,12 @@ mem-prot-y := drivers/soc/qcom/mem-prot.o
 CFLAGS_drivers/soc/qcom/mem-prot.o += -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah
 
 obj-m += mem_buf.o
-mem_buf-y := drivers/soc/qcom/mem_buf/mem-buf.o drivers/soc/qcom/mem_buf/mem-buf-gh.o
+mem_buf-y := drivers/soc/qcom/mem_buf/mem-buf.o
 CFLAGS_drivers/soc/qcom/mem_buf/mem-buf.o += -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/dma-buf/heaps -I$(M)/drivers/dma-buf/heaps/aizerofs -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah -I$(M)/include/linux/gunyah
 CFLAGS_drivers/soc/qcom/mem_buf/mem-buf-gh.o += -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/dma-buf/heaps -I$(M)/drivers/dma-buf/heaps/aizerofs -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah -I$(M)/include/linux/gunyah
 
 obj-m += mem_buf_dev.o
-mem_buf_dev-y := drivers/soc/qcom/mem_buf/mem-buf-dev.o drivers/soc/qcom/mem_buf/mem-buf-ids.o drivers/soc/qcom/mem_buf/mem_buf_dma_buf.o drivers/soc/qcom/mem_buf/mem-buf-dev-gh.o
+mem_buf_dev-y := drivers/soc/qcom/mem_buf/mem-buf-dev.o drivers/soc/qcom/mem_buf/mem-buf-ids.o drivers/soc/qcom/mem_buf/mem_buf_dma_buf.o
 CFLAGS_drivers/soc/qcom/mem_buf/mem-buf-dev.o += -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/dma-buf/heaps -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah -I$(M)/include/linux/gunyah
 CFLAGS_drivers/soc/qcom/mem_buf/mem-buf-ids.o += -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/dma-buf/heaps -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah -I$(M)/include/linux/gunyah
 CFLAGS_drivers/soc/qcom/mem_buf/mem_buf_dma_buf.o += -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/soc/qcom/mem_buf -I$(M)/drivers/dma-buf/heaps -I$(M)/drivers/soc/qcom -I$(M)/include/linux -I$(M)/drivers/firmware/qcom -I$(M)/drivers/virt/gunyah -I$(M)/arch/arm64/gunyah -I$(M)/include/linux/gunyah
