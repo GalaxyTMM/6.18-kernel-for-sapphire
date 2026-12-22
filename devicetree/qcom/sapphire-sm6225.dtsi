@@ -79,19 +79,6 @@
 		pinctrl-5 = <&fingerprints_pwr_low>;
 		status = "okay";
 	};
-
-	fingerprint_goodix {
-		compatible = "goodix,fingerprint";
-		fp-gpio-irq = <&tlmm 83 0>;
-		fp-gpio-reset = <&tlmm 104 0>;
-		fp-gpio-pwr = <&tlmm 65 0>;
-		pinctrl-names = "goodix_pwr_outputhigh", "goodix_pwr_outputlow", "goodix_reset_outputhigh", "goodix_reset_outputlow";
-		pinctrl-0 = <&fingerprints_pwr_high>;
-		pinctrl-1 = <&fingerprints_pwr_low>;
-		pinctrl-2 = <&fingerprints_reset_high>;
-		pinctrl-3 = <&fingerprints_reset_low>;
-		status = "okay";
-	};
 };
 
 &tlmm {

@@ -3525,6 +3525,10 @@ static const char *k618_panel_name(int id, char *buf, size_t len)
 		s = d->panel->panel_of_node->full_name;
 		c = strrchr(s, ',');
 		strscpy(buf, c && c[1] ? c + 1 : s, len);
+		/* node names carry a @unit suffix; stock panel_info has none */
+		e = strrchr(buf, '@');
+		if (e)
+			*e = '\0';
 		return buf;
 	}
 	return "null";
