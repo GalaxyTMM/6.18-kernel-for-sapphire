@@ -752,15 +752,18 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 				desc.args[1] = req_64bit->sb_ptr;
 				desc.args[2] = req_64bit->sb_len;
 			}
-			qseecom.smcinvoke_support = true;
-			smc_id = TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
+			/*
+			 * khaje TZ has no smcinvoke listeners: stock gets
+			 * -EIO here and falls back to the legacy SMC below.
+			 * With the 6.18 soc qcom_scm the smcinvoke call
+			 * returns 0 spuriously, so the listener is never
+			 * registered in TZ (TA send_cmd then fails -22 and
+			 * gatekeeper listener ops hang at unlock). Go
+			 * straight to the legacy registration, as stock does.
+			 */
+			qseecom.smcinvoke_support = false;
+			smc_id = TZ_OS_REGISTER_LISTENER_ID;
 			ret = __qseecom_scm_call2_locked(smc_id, &desc);
-			if (ret == -EIO) {
-				/* smcinvoke is not supported */
-				qseecom.smcinvoke_support = false;
-				smc_id = TZ_OS_REGISTER_LISTENER_ID;
-				ret = __qseecom_scm_call2_locked(smc_id, &desc);
-			}
 			break;
 		}
 		case QSEOS_DEREGISTER_LISTENER: {
