@@ -3851,9 +3851,11 @@ static int __qseecom_send_cmd(struct qseecom_dev_handle *data,
 	else
 		*(uint32_t *)cmd_buf = QSEOS_CLIENT_SEND_DATA_COMMAND_WHITELIST;
 
-	pr_info("send_cmd app=%s ver=0x%x whitelist=%d legacy=%d\n",
+	pr_info("send_cmd app=%s ver=0x%x whitelist=%d legacy=%d req=%p len=%u rsp=%p len=%u phys=%d\n",
 		data->client.app_name, qseecom.qsee_version,
-		qseecom.whitelist_support, data->use_legacy_cmd);
+		qseecom.whitelist_support, data->use_legacy_cmd,
+		req->cmd_req_buf, req->cmd_req_len, req->resp_buf,
+		req->resp_len, is_phys_adr);
 
 	if (data->client.dmabuf) {
 		ret = qseecom_dmabuf_cache_operations(data->client.dmabuf,
@@ -4447,6 +4449,8 @@ static int __qseecom_send_modfd_cmd(struct qseecom_dev_handle *data,
 		pr_err("Failed to allocate coherent buf, ret %d\n", ret);
 		return ret;
 	}
+	pr_info("modfd app=%s coherent pa=%pa va=%p total=%u\n",
+		data->client.app_name, &pa, va, req.cmd_req_len + req.resp_len);
 
 	req.cmd_req_buf = va;
 	send_cmd_req.cmd_req_buf = (void *)pa;
