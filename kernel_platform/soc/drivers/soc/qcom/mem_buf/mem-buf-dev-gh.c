@@ -321,7 +321,14 @@ int mem_buf_assign_mem_gunyah(u32 op, struct sg_table *sgt,
 
 	ret = mem_buf_vm_uses_gunyah(arg->vmids, arg->nr_acl_entries);
 	if (ret <= 0)
-		return ret;
+		/*
+		 * Not a Gunyah VM. On bare-metal targets (khaje) the TZ
+		 * vmid is not in the VM table at all, so the lookup fails
+		 * with -EINVAL; the SCM hyp assign has already shared the
+		 * memory in that case. Skip the Gunyah step instead of
+		 * failing (and rolling back) the whole assign.
+		 */
+		return 0;
 
 	gh_sgl = mem_buf_sgt_to_gh_sgl_desc(sgt);
 	if (IS_ERR(gh_sgl))
