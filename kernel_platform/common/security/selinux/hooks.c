@@ -6705,6 +6705,21 @@ static int selinux_lsm_setattr(u64 attr, void *value, size_t size)
 			error = security_context_to_sid_force(value, size,
 							&sid);
 		}
+		if (error == -EINVAL && attr == LSM_ATTR_EXEC &&
+		    !enforcing_enabled()) {
+			/*
+			 * The ROM's minidump.rc starts poweroffm64 with
+			 * seclabel u:r:poweroffm64:s0, but no such domain
+			 * exists in sepolicy, so context lookup fails and
+			 * init's setexeccon() aborts the service child
+			 * (LOG(FATAL) in Service::RunService).  In
+			 * permissive mode (this device boots with
+			 * androidboot.selinux=permissive) run it in the
+			 * current domain instead of failing.
+			 */
+			sid = mysid;
+			error = 0;
+		}
 		if (error)
 			return error;
 	}
