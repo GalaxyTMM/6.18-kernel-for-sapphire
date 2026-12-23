@@ -1936,6 +1936,7 @@ bool k618_mi_disp_bl_pre(struct dsi_panel *panel, u32 *bl_lvl)
 {
 	struct k618_bl *b;
 	u32 bl;
+	bool first_after_off;
 
 	if (!g_mi || !bl_lvl)
 		return true;
@@ -1944,6 +1945,7 @@ bool k618_mi_disp_bl_pre(struct dsi_panel *panel, u32 *bl_lvl)
 		return true;
 	bl = *bl_lvl;
 	b->req_bl = bl;
+	first_after_off = !b->pre_done;
 	b->pre_done = true;
 	if (!b->is_m2) {
 		int id = k618_panel_id(panel);
@@ -1980,7 +1982,8 @@ bool k618_mi_disp_bl_pre(struct dsi_panel *panel, u32 *bl_lvl)
 	 * the level is still kept (k618_mi_disp_bl), and the off command or the next write puts it
 	 * back
 	 */
-	if (b->lhbm_on || g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_HBM_FOD])
+	if (!first_after_off &&
+	    (b->lhbm_on || g_mi->feature_val[k618_panel_id(panel)][DISP_FEATURE_HBM_FOD]))
 		return false;
 
 	if (!bl && b->hbm_on)
@@ -2003,7 +2006,7 @@ bool k618_mi_disp_bl_pre(struct dsi_panel *panel, u32 *bl_lvl)
 	k618_em_switch(b, panel, bl);
 	*bl_lvl = bl;
 	/* stock: no 51h while qsync is on; the qsync-off command carries the level (k618_mi_disp_qsync) */
-	return !(b->qsync_on && bl);
+	return first_after_off || !(b->qsync_on && bl);
 }
 
 /*
