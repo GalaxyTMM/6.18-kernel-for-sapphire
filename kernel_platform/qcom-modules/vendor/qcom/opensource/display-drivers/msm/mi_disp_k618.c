@@ -1990,6 +1990,16 @@ bool k618_mi_disp_bl_pre(struct dsi_panel *panel, u32 *bl_lvl)
 	else if (b->thr >= 3 && bl + 2 >= b->thr && bl <= b->thr)
 		bl = b->thr - 3;		/* 0x146..0x148 -> 0x145 */
 
+	/*
+	 * Wake-time floor: DisplayPowerController on this port never
+	 * completes its brightness ramp (mBrightnessState stays -1,
+	 * mDisplayReadyLocked false), so the panel is left at the
+	 * PowerManager minimum (45/2047) after wake and the lockscreen
+	 * looks black. Keep a visible minimum while fully on.
+	 */
+	if (bl && bl < 160 && b->panel_state == K618_PANEL_STATE_ON)
+		bl = 160;
+
 	k618_em_switch(b, panel, bl);
 	*bl_lvl = bl;
 	/* stock: no 51h while qsync is on; the qsync-off command carries the level (k618_mi_disp_qsync) */
