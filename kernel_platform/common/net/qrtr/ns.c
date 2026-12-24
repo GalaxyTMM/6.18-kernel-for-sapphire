@@ -22,7 +22,6 @@ static struct {
 	struct socket *sock;
 	struct sockaddr_qrtr bcast_sq;
 	struct list_head lookups;
-	u32 lookup_count;
 	struct workqueue_struct *workqueue;
 	struct work_struct work;
 	void (*saved_data_ready)(struct sock *sk);
@@ -69,25 +68,9 @@ struct qrtr_server {
 struct qrtr_node {
 	unsigned int id;
 	struct xarray servers;
-	u32 server_count;
 };
 
-/* Max server limit is chosen based on the current platform requirements. If the
- * requirement changes in the future, this value can be increased.
- */
-#define QRTR_NS_MAX_SERVERS 256
 
-/* Max lookup limit is chosen based on the current platform requirements. If the
- * requirement changes in the future, this value can be increased.
- */
-#define QRTR_NS_MAX_LOOKUPS 4096
-
-/* Max nodes limit is chosen based on the current platform requirements.
- * If the requirement changes in the future, this value can be increased.
- */
-#define QRTR_NS_MAX_NODES   512
-
-static u16 node_count;
 
 static struct qrtr_node *node_get(unsigned int node_id)
 {
@@ -97,10 +80,6 @@ static struct qrtr_node *node_get(unsigned int node_id)
 	if (node)
 		return node;
 
-	if (node_count >= QRTR_NS_MAX_NODES) {
-		pr_err_ratelimited("QRTR clients exceed max node limit!\n");
-		return NULL;
-	}
 
 	/* If node didn't exist, allocate and insert it to the tree */
 	node = kzalloc(sizeof(*node), GFP_KERNEL);
@@ -115,7 +94,6 @@ static struct qrtr_node *node_get(unsigned int node_id)
 		return NULL;
 	}
 
-	node_count++;
 
 	return node;
 }
@@ -260,12 +238,6 @@ static struct qrtr_server *server_add(unsigned int service,
 	if (!node)
 		return NULL;
 
-	/* Make sure the new servers per port are capped at the maximum value */
-	old = xa_load(&node->servers, port);
-	if (!old && node->server_count >= QRTR_NS_MAX_SERVERS) {
-		pr_err_ratelimited("QRTR client node %u exceeds max server limit!\n", node_id);
-		return NULL;
-	}
 
 	srv = kzalloc(sizeof(*srv), GFP_KERNEL);
 	if (!srv)
@@ -287,7 +259,6 @@ static struct qrtr_server *server_add(unsigned int service,
 			kfree(old);
 		}
 	} else {
-		node->server_count++;
 	}
 
 	trace_qrtr_ns_server_add(srv->service, srv->instance,
@@ -328,7 +299,6 @@ static int server_del(struct qrtr_node *node, unsigned int port, bool bcast)
 	}
 
 	kfree(srv);
-	node->server_count--;
 
 	return 0;
 }
@@ -423,7 +393,6 @@ static int ctrl_cmd_bye(struct sockaddr_qrtr *from)
 delete_node:
 	xa_erase(&nodes, from->sq_node);
 	kfree(node);
-	node_count--;
 
 	return ret;
 }
@@ -465,7 +434,6 @@ static int ctrl_cmd_del_client(struct sockaddr_qrtr *from,
 
 		list_del(&lookup->li);
 		kfree(lookup);
-		qrtr_ns.lookup_count--;
 	}
 
 	/* Remove the server belonging to this port but don't broadcast
@@ -582,11 +550,6 @@ static int ctrl_cmd_new_lookup(struct sockaddr_qrtr *from,
 	if (from->sq_node != qrtr_ns.local_node)
 		return -EINVAL;
 
-	if (qrtr_ns.lookup_count >= QRTR_NS_MAX_LOOKUPS) {
-		pr_err_ratelimited("QRTR client node exceeds max lookup limit!\n");
-		lookup_notify(from, NULL, true);
-		return -ENOSPC;
-	}
 
 	lookup = kzalloc(sizeof(*lookup), GFP_KERNEL);
 	if (!lookup)
@@ -596,7 +559,6 @@ static int ctrl_cmd_new_lookup(struct sockaddr_qrtr *from,
 	lookup->service = service;
 	lookup->instance = instance;
 	list_add_tail(&lookup->li, &qrtr_ns.lookups);
-	qrtr_ns.lookup_count++;
 
 	memset(&filter, 0, sizeof(filter));
 	filter.service = service;
@@ -637,7 +599,6 @@ static void ctrl_cmd_del_lookup(struct sockaddr_qrtr *from,
 
 		list_del(&lookup->li);
 		kfree(lookup);
-		qrtr_ns.lookup_count--;
 	}
 }
 
