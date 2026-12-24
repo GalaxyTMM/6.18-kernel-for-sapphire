@@ -1690,6 +1690,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 	DSI_DEBUG("Power mode transition from %d to %d %s",
 			display->panel->power_mode, power_mode,
 			rc ? "failed" : "successful");
+	pr_info("k618_disp: power %d -> %d (rc=%d)\n", display->panel->power_mode, power_mode, rc);
 	if (!rc)
 		display->panel->power_mode = power_mode;
 
