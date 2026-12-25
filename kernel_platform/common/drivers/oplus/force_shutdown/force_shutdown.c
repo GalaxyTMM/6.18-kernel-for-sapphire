@@ -11,7 +11,6 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/qcom_scm.h>
 #include <linux/version.h>
 #include <linux/proc_fs.h>
 #include <linux/init.h>
