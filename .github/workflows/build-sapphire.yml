@@ -25,11 +25,6 @@ on:
         required: false
         default: ""
         type: string
-      reuse_gki_run_id:
-        description: "TEMP: reuse out-gki artifact from a prior run"
-        required: false
-        default: ""
-        type: string
 
 jobs:
   matrix:
@@ -46,7 +41,6 @@ jobs:
 
   gki:
     needs: matrix
-    if: ${{ inputs.reuse_gki_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +86,6 @@ jobs:
 
   modules:
     needs: [matrix, gki]
-    if: ${{ always() && needs.matrix.result == 'success' && (needs.gki.result == 'success' || needs.gki.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -115,15 +108,8 @@ jobs:
         with:
           swap_gb: "12"
       - uses: actions/download-artifact@v4
-        if: ${{ inputs.reuse_gki_run_id == '' }}
         with:
           name: out-gki-${{ matrix.variant }}
-      - uses: actions/download-artifact@v4
-        if: ${{ inputs.reuse_gki_run_id != '' }}
-        with:
-          name: out-gki-${{ matrix.variant }}
-          run-id: ${{ inputs.reuse_gki_run_id }}
-          github-token: ${{ github.token }}
       - name: Build vendor modules and the AnyKernel3 zip
         env:
           STAGE: modules
