@@ -83,7 +83,7 @@ static inline int genl_msg_mk_usr_msg(struct sk_buff *skb, int type, void *data,
 static void hans_kern_support_cgrpv2(void) {
 	/*notify framework that kernel support cgroupv2*/
 	hans_report(PKG, -1, -1, -1, -1, "PKG", HANS_USE_CGRPV2);
-	printk(KERN_ERR "%s: hans support cgroupv2\n", __func__);
+	pr_debug("%s: hans support cgroupv2\n", __func__);
 }
 
 /*
@@ -203,7 +203,7 @@ static int hans_handler(struct sk_buff *skb, struct genl_info *info)
                         case LOOP_BACK:  /*Loop back message, only for native deamon and kernel handshake*/
                                 atomic_set(&hans_deamon_port, data->port);
                                 hans_report(LOOP_BACK, -1, -1, -1, -1, "loop back", CPUCTL_VERSION);
-                                printk(KERN_ERR "%s: --> LOOP_BACK, port = %d\n", __func__, data->port);
+                                pr_debug("%s: --> LOOP_BACK, port = %d\n", __func__, data->port);
 				hans_kern_support_cgrpv2();
                                 break;
 
@@ -214,13 +214,13 @@ static int hans_handler(struct sk_buff *skb, struct genl_info *info)
                                                 __func__, len, sizeof(struct hans_message));
                                         */
                                         /* native daemon in ofreezer 1.0 has no 'int persistent' in the message structure */
-                                        printk(KERN_ERR "%s: --> PKG, ofreezer 1.0 native, uid = %d, pkg_cmd = %d\n",
+                                        pr_debug("%s: --> PKG, ofreezer 1.0 native, uid = %d, pkg_cmd = %d\n",
                                                 __func__, data->target_uid, data->pkg_cmd);
 					hans_network_cmd_parse(data->target_uid, 0 /* persistent */, data->pkg_cmd);
                                         break;
                                 }
 				if (printk_timed_ratelimit(&log_jiffies, PRINT_LIMIT)) {
-					printk(KERN_ERR "%s: --> PKG, uid = %d, persistent = %d, pkg_cmd = %d\n",
+					pr_debug("%s: --> PKG, uid = %d, persistent = %d, pkg_cmd = %d\n",
 						__func__, data->target_uid, data->persistent, data->pkg_cmd);
 				}
                                 hans_network_cmd_parse(data->target_uid, data->persistent, data->pkg_cmd);
@@ -232,7 +232,7 @@ static int hans_handler(struct sk_buff *skb, struct genl_info *info)
 					hans_kern_support_cgrpv2();
 				} else {
 					if (printk_timed_ratelimit(&log_jiffies, PRINT_LIMIT)) {
-						printk(KERN_ERR "%s: --> FROZEN_TRANS, uid = %d, frozen_check_type = %d\n", __func__, data->target_uid, data->persistent);
+						pr_debug("%s: --> FROZEN_TRANS, uid = %d, frozen_check_type = %d\n", __func__, data->target_uid, data->persistent);
 					}
 					hans_check_frozen_transcation(data->target_uid, data->type, data->persistent);
 				}

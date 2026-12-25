@@ -35,6 +35,7 @@ struct sa_task_entry {
 
 static DEFINE_HASHTABLE(sa_task_ht, SA_HASH_BITS);
 static DEFINE_SPINLOCK(sa_task_lock);
+static atomic_t sa_task_cnt = ATOMIC_INIT(0);
 
 static uid_t fg_uids[SA_MAX_FG_UIDS];
 static unsigned int fg_uid_cnt;
@@ -133,11 +134,15 @@ bool test_task_ux(struct task_struct *task)
 	struct sa_task_entry *e;
 	bool ux = false;
 
-	if (!g_sa_enabled || !task)
+	if (unlikely(!g_sa_enabled || !task))
 		return false;
 
 	if (sa_comm_is_ux_default(task))
 		return true;
+
+	/* Fast path: avoid scheduler hot-path spinlock when no custom tasks exist. */
+	if (likely(!atomic_read(&sa_task_cnt)))
+		return false;
 
 	spin_lock_irqsave(&sa_task_lock, flags);
 	e = sa_find_locked(task->pid);
@@ -161,6 +166,9 @@ unsigned long oplus_get_im_flag(struct task_struct *task)
 		im |= BIT(IM_FLAG_SURFACEFLINGER);
 	else if (!strncmp(task->comm, "system_server", 13))
 		im |= BIT(IM_FLAG_SYSTEMSERVER_PID);
+
+	if (likely(!atomic_read(&sa_task_cnt)))
+		return im;
 
 	spin_lock_irqsave(&sa_task_lock, flags);
 	e = sa_find_locked(task->pid);
@@ -186,6 +194,7 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 		if (e) {
 			e->pid = task->pid;
 			hash_add(sa_task_ht, &e->hnode, e->pid);
+			atomic_inc(&sa_task_cnt);
 		}
 	}
 	if (e) {
@@ -195,6 +204,7 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 			clear_bit(bit, &e->im_flag);
 		if (!e->ux && !e->im_flag) {
 			hash_del(&e->hnode);
+			atomic_dec(&sa_task_cnt);
 			kfree(e);
 		}
 	}
@@ -217,12 +227,14 @@ void oplus_set_task_ux(struct task_struct *task, bool is_ux)
 		if (e) {
 			e->pid = task->pid;
 			hash_add(sa_task_ht, &e->hnode, e->pid);
+			atomic_inc(&sa_task_cnt);
 		}
 	}
 	if (e) {
 		e->ux = is_ux;
 		if (!e->ux && !e->im_flag) {
 			hash_del(&e->hnode);
+			atomic_dec(&sa_task_cnt);
 			kfree(e);
 		}
 	}

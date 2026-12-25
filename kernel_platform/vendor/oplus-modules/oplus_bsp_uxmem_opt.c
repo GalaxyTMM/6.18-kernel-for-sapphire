@@ -84,6 +84,7 @@ static struct page *page_pool_remove(struct ux_page_pool *pool, int mt)
 {
 	struct page *page;
 	unsigned long flags;
+	bool need_fill;
 
 	spin_lock_irqsave(&pool->lock, flags);
 	page = list_first_entry_or_null(&pool->items[mt], struct page, lru);
@@ -95,9 +96,10 @@ static struct page *page_pool_remove(struct ux_page_pool *pool, int mt)
 		pool->count[mt]--;
 		list_del(&page->lru);
 	}
+	need_fill = pool->count[mt] < pool->low[mt];
 	spin_unlock_irqrestore(&pool->lock, flags);
 
-	if (pool->count[mt] < pool->low[mt])
+	if (need_fill)
 		page_pool_wakeup_process();
 	return page;
 }
@@ -141,8 +143,11 @@ static int ux_page_pool_fillthread(void *p)
 			for (j = 0; j < POOL_MIGRATETYPE_TYPES_SIZE; j++) {
 				while (!kthread_should_stop() &&
 				       pool->count[j] < pool->high[j]) {
-					if (page_pool_fill(pool, j) < 0)
-						msleep(20);
+					if (page_pool_fill(pool, j) < 0) {
+						/* Back off under memory pressure instead of fighting MGLRU/kswapd. */
+						msleep(50);
+						break;
+					}
 				}
 			}
 		}

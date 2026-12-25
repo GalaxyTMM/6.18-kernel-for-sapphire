@@ -247,17 +247,24 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_FMONITOR
 
 # Stage 3: Optimization & debug bloat removal (keeps KSU, SUSFS, BTF/BPF, KPROBES, PSTORE, SELINUX)
+# SM6225 (sapphire) is ARMv8.0-A (0x801 A53 + 0xd09 A73): disable unsupported MTE/SVE.
 "$COMMON/scripts/config" --file "$OUT/.config" \
   --disable KASAN \
   --disable KASAN_HW_TAGS \
   --disable KASAN_VMALLOC \
   --disable SCHEDSTATS \
+  --disable ARM64_MTE \
+  --disable ARM64_SVE \
+  --disable BLK_DEBUG_FS \
+  --disable PM_DEBUG \
+  --disable SLUB_DEBUG \
+  --disable IOSCHED_BFQ \
   --enable STRIP_ASM_SYMS
 
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
 echo "=== Config Audit (KSU / SUSFS / Oplus / Optimization) ==="
-grep -E "^#? ?CONFIG_(KSU([A-Z0-9_]*)|OPLUS_[A-Z0-9_]+|KASAN([A-Z0-9_]*)|SCHEDSTATS|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG([A-Z0-9_]*)|LRU_GEN([A-Z0-9_]*)|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE([A-Z0-9_]*)|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_POSIX_ACL|SECURITY_SELINUX)=" "$OUT/.config" | sort || true
+grep -E "^#? ?CONFIG_(KSU([A-Z0-9_]*)|OPLUS_[A-Z0-9_]+|KASAN([A-Z0-9_]*)|SCHEDSTATS|ARM64_MTE|ARM64_SVE|BLK_DEBUG_FS|PM_DEBUG|SLUB_DEBUG|IOSCHED_BFQ|MQ_IOSCHED_(DEFAULT_)?SM6225|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG([A-Z0-9_]*)|LRU_GEN([A-Z0-9_]*)|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE([A-Z0-9_]*)|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_XATTR|TMPFS_POSIX_ACL|SECURITY_SELINUX)=" "$OUT/.config" | sort || true
 echo "========================================================="
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="

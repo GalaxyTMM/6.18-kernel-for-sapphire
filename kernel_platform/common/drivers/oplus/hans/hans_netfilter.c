@@ -60,7 +60,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 		hash_for_each_possible(p_uid_map, p_info, hnode, target_uid) {
 			if(p_info->uid == target_uid) {
 				spin_unlock_irqrestore(&map_lock, flags);
-				printk(KERN_WARNING "hans uid %d is already in p_uid_map\n", target_uid);
+				pr_debug("hans uid %d is already in p_uid_map\n", target_uid);
 				return -1;
 			}
 		}
@@ -75,7 +75,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 		p_info->last_arrival_time = 0UL;
 		hash_add(p_uid_map, &p_info->hnode, target_uid);
 		spin_unlock_irqrestore(&map_lock, flags);
-		printk(KERN_WARNING "hans uid %d added to p_uid_map\n", target_uid);
+		pr_debug("hans uid %d added to p_uid_map\n", target_uid);
 		return 0;
 	} else if (persistent == 2) {
 		hash_for_each_possible(p_uid_map, p_info, hnode, target_uid) {
@@ -83,12 +83,12 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 				hash_del(&p_info->hnode);
 				kfree(p_info);
 				spin_unlock_irqrestore(&map_lock, flags);
-				printk(KERN_WARNING "hans uid %d removed from p_uid_map\n", target_uid);
+				pr_debug("hans uid %d removed from p_uid_map\n", target_uid);
 				return 0;
 			}
 		}
 		spin_unlock_irqrestore(&map_lock, flags);
-		printk(KERN_WARNING "hans uid %d to remove not found in p_uid_map\n", target_uid);
+		pr_debug("hans uid %d to remove not found in p_uid_map\n", target_uid);
 		return -1;
 	}
 
@@ -105,7 +105,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 		if(p_info->uid == target_uid) {
 			if(time_before(jiffies, p_info->last_arrival_time + HZ)) {
 				spin_unlock_irqrestore(&map_lock, flags);
-			    printk(KERN_WARNING "hans uid=%d, jiffies=%lu, less than 1 second after receiving last packet\n", target_uid, jiffies);
+			    pr_debug("hans uid=%d, jiffies=%lu, less than 1 second after receiving last packet\n", target_uid, jiffies);
 				/* unfreeze */
 				if (hans_report(PKG, -1, target_uid /* -1 */, -1, target_uid, "PKG", -1) != HANS_NOERROR)
 					pr_err("%s: hans_report PKG failed!, uid = %d\n", __func__, target_uid);
@@ -124,7 +124,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 	info->uid = target_uid;
 	hash_add(uid_map, &info->hnode, target_uid);
 	spin_unlock_irqrestore(&map_lock, flags);
-	printk(KERN_WARNING "hans uid %d added to uid_map\n", target_uid);
+	pr_debug("hans uid %d added to uid_map\n", target_uid);
 	return 0;
 }
 
@@ -206,7 +206,7 @@ static bool hans_find_remove_monitored_uid_hash(uid_t target_uid)
 	spin_unlock_irqrestore(&map_lock, flags);
 
 	if (found)
-		printk(KERN_WARNING "hans uid %d found and removed from uid_map\n", target_uid);
+		pr_debug("hans uid %d found and removed from uid_map\n", target_uid);
 
 	return found;
 }

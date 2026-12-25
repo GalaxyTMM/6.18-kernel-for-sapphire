@@ -41,7 +41,9 @@ static int s_enable = 1;
 
 #define logk(fmt, args...) \
 	do { \
-		printk("OVNET:" fmt "\n", ##args); \
+		if (s_debug) { \
+			printk("OVNET:" fmt "\n", ##args); \
+		} \
 	} while (0)
 
 

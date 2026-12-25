@@ -44,10 +44,15 @@ static void adjust_readaround(void *data, unsigned int ra_pages, pgoff_t offset,
 	}
 }
 
+/* UFS SM6225 caps for non-key background tasks to prevent queue flooding. */
+#define RA_BG_MAX_PAGES		64UL /* 256 KiB */
+#define RA_LOWMEM_MAX_PAGES	32UL /* 128 KiB */
+
 static void adjust_readahead(void *data, struct readahead_control *ractl,
 			     unsigned long *max_pages)
 {
 	struct file_ra_state *ra;
+	unsigned long cap;
 
 	if (!ractl || !ractl->file)
 		return;
@@ -55,8 +60,12 @@ static void adjust_readahead(void *data, struct readahead_control *ractl,
 		return;
 
 	ra = &ractl->file->f_ra;
-	if (is_lowmem())
-		*max_pages = min_t(long, *max_pages, max_t(long, 1, ra->ra_pages / 2));
+	if (is_lowmem()) {
+		cap = clamp_t(unsigned long, ra->ra_pages / 2, 1UL, RA_LOWMEM_MAX_PAGES);
+		*max_pages = min(*max_pages, cap);
+	} else {
+		*max_pages = min(*max_pages, RA_BG_MAX_PAGES);
+	}
 }
 
 static int __init dynamic_readahead_init(void)

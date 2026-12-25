@@ -95,13 +95,22 @@ static int horae_max_shell_temp(void)
 static int horae_get_shell_temp(struct thermal_zone_device *tz, int *temp)
 {
 	struct horae_shell_temp *hst;
+	unsigned long flags;
+	bool written;
+	int val = 0;
 
 	if (!temp || !tz)
 		return -EINVAL;
 
 	hst = thermal_zone_device_priv(tz);
-	if (hst && shell_temp_written && hst->shell_id < SHELL_MAX)
-		*temp = shell_temp[hst->shell_id];
+	spin_lock_irqsave(&horae_lock, flags);
+	written = shell_temp_written;
+	if (hst && written && hst->shell_id < SHELL_MAX)
+		val = shell_temp[hst->shell_id];
+	spin_unlock_irqrestore(&horae_lock, flags);
+
+	if (written && val > SHELL_TEMP_MIN_MC && val < SHELL_TEMP_MAX_MC)
+		*temp = val;
 	else
 		*temp = sapphire_read_fallback_temp();
 	return 0;

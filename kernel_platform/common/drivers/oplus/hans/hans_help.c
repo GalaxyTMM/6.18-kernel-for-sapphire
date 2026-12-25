@@ -156,7 +156,7 @@ void binder_trans_handler(void *data, struct binder_proc *target_proc,
                                 }
                                 if (i == INTERFACETOKEN_BUFF_SIZE) buf[i-1] = '\0';
                         }
-			printk(KERN_ERR "HANS binder: %d:%d-->%d:%d, %s, %u\n", task_tgid_nr(proc->tsk), task_uid(proc->tsk).val, task_tgid_nr(target_proc->tsk), task_uid(target_proc->tsk).val, buf, tr->code);
+			pr_debug("HANS binder: %d:%d-->%d:%d, %s, %u\n", task_tgid_nr(proc->tsk), task_uid(proc->tsk).val, task_tgid_nr(target_proc->tsk), task_uid(target_proc->tsk).val, buf, tr->code);
                 }
         }
 #endif
@@ -315,7 +315,7 @@ void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_ty
 								hans_report(type, from_pid, from_uid, to_pid, to_uid, "FROZEN_TRANS_THREAD1", need_reply);
 								return;
 							} else {
-								printk(KERN_ERR "HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
+								pr_debug("HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
 							}
 						} else if (!(btrans->flags & TF_ONE_WAY)){
 							/*binder thread is full, anyway, there is a sync binder, should unfreeze it*/
@@ -349,7 +349,7 @@ void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_ty
 						hans_report(type, from_pid, from_uid, to_pid, to_uid, "FROZEN_TRANS_STACK", need_reply);
 						return;
 					} else {
-						printk(KERN_ERR "HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
+						pr_debug("HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
 					}
 				} else {
 					spin_unlock(&btrans->lock);
@@ -374,7 +374,7 @@ void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_ty
 						hans_report(type, from_pid, from_uid, to_pid, to_uid, "FROZEN_TRANS_PROC1", need_reply);
 						return;
 					} else {
-						printk(KERN_ERR "HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
+						pr_debug("HANS binder: internal uid %d:%d->%d\n", to_uid, from_pid, to_pid);
 					}
 				} else if (!(btrans->flags & TF_ONE_WAY)) {
 					/*binder thread is full, anyway, there is a sync binder, should unfreeze it*/
