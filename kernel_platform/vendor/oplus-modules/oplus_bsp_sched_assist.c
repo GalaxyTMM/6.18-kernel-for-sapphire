@@ -483,35 +483,8 @@ static int __init oplus_sched_assist_init(void)
 	return 0;
 }
 
-static void __exit oplus_sched_assist_exit(void)
-{
-	unsigned long flags;
-	struct sa_task_entry *e;
-	struct hlist_node *tmp;
-	int bkt;
-
-	unregister_trace_android_rvh_uclamp_eff_get(sa_uclamp_eff_get, NULL);
-	if (sa_dir) {
-		remove_proc_entry("debug_info", sa_dir);
-		remove_proc_entry("ux_task", sa_dir);
-		remove_proc_entry("fg_uid", sa_dir);
-		remove_proc_entry("ux_min_uclamp", sa_dir);
-		remove_proc_entry("sched_assist_enabled", sa_dir);
-		remove_proc_entry("sched_assist", sa_sched_root);
-	}
-	if (sa_sched_root)
-		remove_proc_entry("oplus_scheduler", NULL);
-
-	spin_lock_irqsave(&sa_task_lock, flags);
-	hash_for_each_safe(sa_task_ht, bkt, tmp, e, hnode) {
-		hash_del(&e->hnode);
-		kfree(e);
-	}
-	spin_unlock_irqrestore(&sa_task_lock, flags);
-}
-
+/* android_rvh_uclamp_eff_get is a restricted hook (cannot be unregistered). */
 module_init(oplus_sched_assist_init);
-module_exit(oplus_sched_assist_exit);
 
 MODULE_DESCRIPTION("Oplus sched_assist UX/VIP helper for SM6225 (4+4) Linux 6.18");
 MODULE_LICENSE("GPL v2");

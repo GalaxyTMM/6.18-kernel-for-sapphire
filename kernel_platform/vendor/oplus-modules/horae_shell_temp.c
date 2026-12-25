@@ -13,6 +13,8 @@
 #include <linux/err.h>
 #include <linux/platform_device.h>
 #include <linux/kernel.h>
+#include <linux/limits.h>
+#include <linux/minmax.h>
 #include <linux/of.h>
 #include <linux/thermal.h>
 #include <linux/proc_fs.h>

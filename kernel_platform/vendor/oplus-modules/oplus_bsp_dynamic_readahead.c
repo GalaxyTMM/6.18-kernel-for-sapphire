@@ -9,6 +9,7 @@
 #include <linux/mmzone.h>
 #include <linux/vmstat.h>
 #include <linux/fs.h>
+#include <linux/pagemap.h>
 #include <linux/cred.h>
 #include <linux/sched/rt.h>
 #include <trace/hooks/mm.h>

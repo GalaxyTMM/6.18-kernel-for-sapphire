@@ -179,18 +179,8 @@ static int __init zram_opt_init(void)
 	return 0;
 }
 
-static void __exit zram_opt_exit(void)
-{
-	unregister_trace_mm_vmscan_direct_reclaim_begin(count_ux_allocstall, NULL);
-	unregister_trace_android_vh_killed_process(zo_killed_process_handler, NULL);
-	unregister_trace_android_rvh_set_balance_anon_file_reclaim(balance_reclaim, NULL);
-	unregister_trace_android_vh_tune_swappiness(zo_set_swappiness, NULL);
-	if (para_entry)
-		proc_remove(para_entry);
-}
-
+/* android_rvh_set_balance_anon_file_reclaim is a restricted hook (permanent). */
 module_init(zram_opt_init);
-module_exit(zram_opt_exit);
 
 module_param_named(vm_swappiness, g_swappiness, int, 0644);
 module_param_named(direct_vm_swappiness, g_direct_swappiness, int, 0644);
