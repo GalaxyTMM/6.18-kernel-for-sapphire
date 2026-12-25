@@ -280,7 +280,7 @@ static void md_dump_slabinfo(struct seq_buf *m)
 	mutex_unlock(md_debug_slab_mutex);
 }
 #else
-static inline void md_dump_slabinfo(void) {}
+static inline void md_dump_slabinfo(struct seq_buf *m) {}
 #endif /* CONFIG_SLUB_DEBUG */
 
 bool md_register_memory_dump(int size, char *name)
@@ -1473,9 +1473,11 @@ void md_dump_memory(void)
 		md_dump_pageowner(md_pageowner_dump_addr,
 				  md_pageowner_dump_size - page_owner_handles_size);
 
+#ifdef CONFIG_SLUB_DEBUG
 	if (md_slabowner_dump_addr)
 		md_dump_slabowner(md_slabowner_dump_addr,
 				  md_slabowner_dump_size - slab_owner_handles_size);
+#endif
 
 	if (md_dma_buf_info_addr)
 		md_dma_buf_info(md_dma_buf_info_addr, md_dma_buf_info_size);
