@@ -12,6 +12,7 @@
 #include <linux/fs.h>
 #include <linux/of_gpio.h>
 #include <linux/platform_device.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/gpio.h>
 #include <asm/uaccess.h>
 #include <linux/delay.h>
@@ -1448,6 +1449,12 @@ out:
 #endif
 
 #if !(defined(CONFIG_MTK_PLATFORM) || defined(CONFIG_OPLUS_DEVICE_INFO_MTK_PLATFORM))
+static inline uint32_t of_fdt_get_ddrtype(void)
+{
+	/* SM6225 (sapphire) uses LPDDR4X; QCOM FDT helper is absent in GKI 6.18. */
+	return DDR_TYPE_LPDDR4X;
+}
+
 static int __attribute__((__unused__)) init_ddr_type(struct device_info *dev_info)
 {
 	uint32_t ddr_type = DDR_TYPE_LPDDR5;

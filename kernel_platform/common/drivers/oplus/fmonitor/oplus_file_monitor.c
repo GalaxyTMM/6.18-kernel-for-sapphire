@@ -49,6 +49,7 @@ android_fstrace_get_pathname(char *buf, int buflen, struct inode *inode)
 	return path;
 }
 #endif
+#include "../../../fs/f2fs/f2fs.h"
 #include <trace/events/f2fs.h>
 static struct proc_dir_entry *file_monitor_procfs = NULL;
 static struct proc_dir_entry *path_filter_file = NULL;

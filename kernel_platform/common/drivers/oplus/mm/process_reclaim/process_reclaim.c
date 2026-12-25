@@ -13,6 +13,7 @@
 #include <linux/sched/task.h>
 #include <linux/seq_file.h>
 #include <linux/mm.h>
+#include <linux/vmalloc.h>
 #include <linux/sched/mm.h>
 #include <linux/rmap.h>
 #include <linux/cred.h>
@@ -105,6 +106,7 @@ static inline bool can_do_pageout(struct vm_area_struct *vma, enum reclaim_type 
 			return true;
 		if (!vma->vm_file)
 			return false;
+		return true;
 	default:
 		return false;
 	}
