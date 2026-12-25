@@ -92,6 +92,7 @@ extern char serial_no[];
 
 static void init_project_version(void)
 {
+#if IS_BUILTIN(CONFIG_QCOM_SMEM)
     /*for qcom's smem*/
     size_t smem_size;
     void *smem_addr;
@@ -147,6 +148,10 @@ static void init_project_version(void)
             get_dtsiNo(),
             get_audio());
     pr_err("oplus project info loading finished\n");
+#else
+    /* qcom_smem is built as a module on GKI 6.18 and sapphire abl has no Oplus SMEM_PROJECT. */
+    return;
+#endif
 }
 
 static bool cdt_integrity = false;
