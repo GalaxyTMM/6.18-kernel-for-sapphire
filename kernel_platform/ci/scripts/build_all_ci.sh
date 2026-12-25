@@ -257,7 +257,7 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
 echo "=== Config Audit (KSU / SUSFS / Oplus / Optimization) ==="
-grep -E "^#? ?CONFIG_(KSU|OPLUS_|KASAN|SCHEDSTATS|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG|LRU_GEN|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_POSIX_ACL|SECURITY_SELINUX)=" "$OUT/.config" | sort || true
+grep -E "^#? ?CONFIG_(KSU([A-Z0-9_]*)|OPLUS_[A-Z0-9_]+|KASAN([A-Z0-9_]*)|SCHEDSTATS|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG([A-Z0-9_]*)|LRU_GEN([A-Z0-9_]*)|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE([A-Z0-9_]*)|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_POSIX_ACL|SECURITY_SELINUX)=" "$OUT/.config" | sort || true
 echo "========================================================="
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="

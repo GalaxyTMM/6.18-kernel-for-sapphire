@@ -1,3 +1,7 @@
+subdir-ccflags-y += -Wno-missing-prototypes -Wno-missing-declarations \
+	-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \
+	-Wno-strict-prototypes -Wno-sizeof-pointer-memaccess
+
 obj-$(CONFIG_OPLUS_BOOT)		+= oplus_boot/
 obj-$(CONFIG_OPLUS_FORCE_SHUTDOWN)	+= force_shutdown/
 obj-$(CONFIG_OPLUS_PROJECT)		+= oplus_project/

@@ -46,6 +46,7 @@ char bootmode[MAX_OPLUS_CMDLINE_LEN] = "normal";
 EXPORT_SYMBOL(bootmode);
 module_param_string(bootmode, bootmode, MAX_OPLUS_CMDLINE_LEN, 0600);
 
+bool check_ftmaging_from_bootargs(void);
 bool check_ftmaging_from_bootargs(void)
 {
 	struct device_node *of_chosen;
