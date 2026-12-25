@@ -228,6 +228,24 @@ case "$LTO_MODE" in
 esac
 
 if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.config" $EXTRA_CONFIG_ARGS; fi
+
+# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18)
+"$COMMON/scripts/config" --file "$OUT/.config" \
+  --enable OPLUS_SYSTEM_KERNEL_QCOM \
+  --enable OPLUS_BOOT \
+  --enable OPLUS_FORCE_SHUTDOWN \
+  --enable OPLUS_PROJECT \
+  --enable OPLUS_DEVICE_INFO \
+  --enable OPLUS_VNET \
+  --enable OPLUS_HANS \
+  --enable OPLUS_MEM_CORE \
+  --enable OPLUS_PROCESS_RECLAIM \
+  --enable OPLUS_PROACTIVE_COMPACT \
+  --enable OPLUS_DUMP_TASKS_MEM \
+  --enable OPLUS_SIGKILL_DIAGNOSIS \
+  --enable OPLUS_KSWAPD_OPT \
+  --enable OPLUS_FMONITOR
+
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="

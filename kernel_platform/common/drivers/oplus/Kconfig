@@ -1,0 +1,69 @@
+menu "Oplus BSP built-in modules (Stage 1)"
+
+config OPLUS_SYSTEM_KERNEL_QCOM
+	bool "Oplus Qualcomm platform compatibility definitions"
+	default n
+
+config OPLUS_BOOT
+	bool "Oplus boot cmdline compatibility layer (Xiaomi abl safe defaults)"
+	default n
+
+config OPLUS_FORCE_SHUTDOWN
+	bool "Oplus force shutdown proc interface"
+	default n
+
+config OPLUS_PROJECT
+	bool "Oplus project version info (/proc/oplusVersion)"
+	select OPLUS_SYSTEM_KERNEL_QCOM
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_DEVICE_INFO
+	bool "Oplus device info (/proc/devinfo)"
+	default n
+
+config OPLUS_VNET
+	bool "Oplus virtual network device"
+	depends on NET && NETFILTER
+	default n
+
+config OPLUS_HANS
+	bool "Oplus HANS process freezer helper"
+	depends on ANDROID_BINDER_IPC && NETFILTER
+	default n
+
+config OPLUS_MEM_CORE
+	bool "Oplus /proc/oplus_mem shared directory helper"
+	default n
+
+config OPLUS_PROCESS_RECLAIM
+	bool "Oplus process memory reclaim"
+	select OPLUS_MEM_CORE
+	default n
+
+config OPLUS_PROACTIVE_COMPACT
+	bool "Oplus proactive compaction fragmentation index"
+	select OPLUS_MEM_CORE
+	default n
+
+config OPLUS_DUMP_TASKS_MEM
+	bool "Oplus dump tasks memory"
+	select OPLUS_MEM_CORE
+	default n
+
+config OPLUS_SIGKILL_DIAGNOSIS
+	bool "Oplus sigkill diagnosis"
+	select OPLUS_MEM_CORE
+	default n
+
+config OPLUS_KSWAPD_OPT
+	bool "Oplus kswapd optimization"
+	select OPLUS_MEM_CORE
+	default n
+
+config OPLUS_FMONITOR
+	bool "Oplus f2fs unlink file monitor"
+	depends on F2FS_FS
+	default n
+
+endmenu
