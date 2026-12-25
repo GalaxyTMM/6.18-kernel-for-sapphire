@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Stage 2 Oplus BSP external modules for SM6225 (sapphire) / Linux 6.18
 
-ccflags-y += -I$(src) -Wno-error=unused-function -Wno-error=unused-variable
+ccflags-y += -I$(src) -Wno-missing-prototypes -Wno-missing-declarations \
+	-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable
 
 obj-m += oplus_bsp_sched_assist.o
 obj-m += oplus_bsp_zram_opt.o
