@@ -83,8 +83,14 @@ $K M=$I IPA_ROOT=$I modules KERNEL_SRC=$COMMON KERNEL_ROOT=$COMMON CONFIG_ARCH_K
   NOSTDINC_FLAGS="-nostdinc -I$I/include -I$I/include/uapi -I$SOC/include -I$SOC/include/uapi $EI" \
   KCFLAGS="-Wno-error -include $ASSETS/tp-autoconf.h $TP_UFLAGS -DCONFIG_ARCH_KHAJE=1"
 
+step "oplus-modules (Stage 2: sched_assist, zram_opt, dynamic_readahead, uxmem_opt, horae_shell_temp)"
+OM=$V/oplus-modules
+$K M=$OM modules KBUILD_EXTRA_SYMBOLS="$OUT/Module.symvers" \
+  KCFLAGS="-Werror=incompatible-function-pointer-types"
+
 # sapphire modules win over the tapas ones of the same name
 cp -f $X/*.ko $A/*.ko $C/camera.ko "$PAYLOAD/"
+find $OM -name '*.ko' -exec cp -f {} "$PAYLOAD/" \;
 find $AU $I -name '*.ko' -exec cp -f {} "$PAYLOAD/" \;
 rm -f "$PAYLOAD/msm_poweroff.ko"
 for k in "$PAYLOAD"/*.ko; do
@@ -97,6 +103,9 @@ W=$WS_ROOT/out-sapphire; rm -rf "$W"; mkdir -p "$W"
 AS=$W/assets; cp -a "$ASSETS" "$AS"
 for l in "$AS/stage1_modules.load" "$AS/stage1_modules.load.recovery"; do
   grep -vxE "onewire_gpio.ko|batt-ds28e16.ko" "$l" > "$l.t"; mv "$l.t" "$l"
+done
+for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
+  grep -qxF "$om" "$AS/stage1_modules.load" || echo "$om" >> "$AS/stage1_modules.load"
 done
 rm -rf "$AS/vendor_dlkm_etc"; cp -a "$SAPP/vendor_dlkm_etc" "$AS/vendor_dlkm_etc"
 grep -h "^blocklist" "$SAPP/device_vendor_dlkm.blocklist" >> "$AS/modules.blocklist" || true
@@ -118,6 +127,14 @@ sed -i "s|^kernel\.string=.*|kernel.string=${KREL} (${VL}) for sapphire|" "$AK/a
 cp -f "$OUT/arch/arm64/boot/Image" "$W/stage1_modules.tar.gz" "$W/vendor_dlkm.img" "$AK/"
 printf '%s\n' "========================================" "  ${KREL}" "  ${VL} - Redmi Note 13 4G (sapphire/sapphiren)" "========================================" > "$AK/banner"
 OUTD=$WS_ROOT/out-release; mkdir -p "$OUTD"
+# Also export standalone Oplus .ko bundle for inspection/manual vendor_boot patching
+OM_BUNDLE="$OUTD/oplus-stage2-modules.tar.gz"
+OM_TMP="$W/oplus_bundle"; rm -rf "$OM_TMP"; mkdir -p "$OM_TMP"
+for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
+  [ -f "$PAYLOAD/$om" ] && cp -f "$PAYLOAD/$om" "$OM_TMP/"
+done
+printf '%s\n' oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko > "$OM_TMP/modules.load"
+tar -czf "$OM_BUNDLE" -C "$OM_TMP" .
 ZIP="FirstKernel-${KREL%%-*}-${VL}-sapphire-$(date -u +%Y%m%d).zip"
 rm -f "$OUTD/$ZIP"; (cd "$AK" && zip -qr9 "$OUTD/$ZIP" . -x '*.git*')
 (cd "$OUTD" && sha256sum "$ZIP" | tee -a SHA256SUMS)

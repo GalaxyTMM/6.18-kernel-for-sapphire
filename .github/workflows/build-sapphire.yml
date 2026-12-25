@@ -131,5 +131,6 @@ jobs:
           name: FirstKernel-6.18-${{ matrix.variant }}-sapphire
           path: |
             ws/kernel_platform/out-release/*.zip
+            ws/kernel_platform/out-release/oplus-stage2-modules.tar.gz
             ws/kernel_platform/out-release/SHA256SUMS
           retention-days: 30
