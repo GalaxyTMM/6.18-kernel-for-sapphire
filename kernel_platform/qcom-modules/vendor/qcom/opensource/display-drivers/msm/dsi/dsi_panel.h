@@ -339,7 +339,6 @@ struct drm_panel_esd_config {
 	/* add for esd check MIPI ERR flag mode, add gpio as irq*/
 	int mipi_err_flag_gpio;
 #endif /* OPLUS_FEATURE_DISPLAY */
-	int esd_err_irq_gpio;
 };
 
 struct dsi_panel_spr_info {

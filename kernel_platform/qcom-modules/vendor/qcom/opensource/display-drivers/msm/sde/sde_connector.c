@@ -14,9 +14,6 @@
 #include "msm_cooling_device.h"
 #include <linux/backlight.h>
 #include <linux/string.h>
-#include <linux/delay.h>
-#include <linux/gpio.h>
-#include <linux/interrupt.h>
 #include "dsi_drm.h"
 #include "dsi_display.h"
 #include "sde_crtc.h"
@@ -831,17 +828,6 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 		mutex_lock(&c_conn->lock);
 	}
 	c_conn->last_panel_power_mode = mode;
-	if (mode != SDE_MODE_DPMS_ON) {
-		if (c_conn->esd_err_irq >= 0 && c_conn->esd_err_irq_enabled) {
-			disable_irq_nosync(c_conn->esd_err_irq);
-			c_conn->esd_err_irq_enabled = false;
-		}
-	} else {
-		if (c_conn->esd_err_irq >= 0 && !c_conn->esd_err_irq_enabled) {
-			enable_irq(c_conn->esd_err_irq);
-			c_conn->esd_err_irq_enabled = true;
-		}
-	}
 
 	mutex_unlock(&c_conn->lock);
 	if (mode != SDE_MODE_DPMS_ON)
@@ -1438,15 +1424,6 @@ void sde_connector_destroy(struct drm_connector *connector)
 	if (c_conn->sysfs_dev)
 		device_unregister(c_conn->sysfs_dev);
 
-	if (c_conn->esd_err_irq >= 0) {
-		free_irq(c_conn->esd_err_irq, c_conn);
-		c_conn->esd_err_irq = -EINVAL;
-		c_conn->esd_err_irq_enabled = false;
-	}
-	if (gpio_is_valid(c_conn->esd_err_irq_gpio)) {
-		gpio_free(c_conn->esd_err_irq_gpio);
-		c_conn->esd_err_irq_gpio = -EINVAL;
-	}
 	/* cancel if any pending esd work */
 	sde_connector_schedule_status_work(connector, false);
 
@@ -3196,33 +3173,6 @@ int sde_connector_esd_status(struct drm_connector *conn)
 	return ret;
 }
 
-static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
-{
-	struct sde_connector *c_conn = data;
-	struct dsi_display *display;
-
-	if (!c_conn || !c_conn->display)
-		return IRQ_HANDLED;
-
-	display = c_conn->display;
-	if (!display->panel ||
-	    display->panel->power_mode != SDE_MODE_DPMS_ON ||
-	    !display->panel->panel_initialized ||
-	    atomic_read(&display->panel->esd_recovery_pending))
-		return IRQ_HANDLED;
-
-	usleep_range(5000, 6000);
-	if (!display->panel->panel_initialized ||
-	    display->panel->power_mode != SDE_MODE_DPMS_ON ||
-	    gpio_get_value(c_conn->esd_err_irq_gpio) != 0)
-		return IRQ_HANDLED;
-
-	SDE_ERROR("esd_err_irq triggered (gpio=%d), reporting panel dead\n",
-		  c_conn->esd_err_irq_gpio);
-	_sde_connector_report_panel_dead(c_conn, false);
-	return IRQ_HANDLED;
-}
-
 static void sde_connector_check_status_work(struct work_struct *work)
 {
 	struct sde_connector *conn;
@@ -3821,9 +3771,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 		return ERR_PTR(-ENOMEM);
 	}
 
-	c_conn->esd_err_irq = -EINVAL;
-	c_conn->esd_err_irq_gpio = -EINVAL;
-	c_conn->esd_err_irq_enabled = false;
 	memset(&display_info, 0, sizeof(display_info));
 
 	rc = drm_connector_init(dev,
@@ -3956,35 +3903,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	INIT_DELAYED_WORK(&c_conn->status_work,
 			sde_connector_check_status_work);
-
-	if (connector_type == DRM_MODE_CONNECTOR_DSI && display) {
-		struct dsi_display *dsi_disp = display;
-
-		if (dsi_disp->panel &&
-		    gpio_is_valid(dsi_disp->panel->esd_config.esd_err_irq_gpio)) {
-			int gpio = dsi_disp->panel->esd_config.esd_err_irq_gpio;
-			int irq;
-
-			if (!gpio_request(gpio, "esd_err_irq")) {
-				gpio_direction_input(gpio);
-				irq = gpio_to_irq(gpio);
-				if (irq >= 0 &&
-				    !request_threaded_irq(irq, NULL,
-						  sde_connector_esd_err_irq_handler,
-						  IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_NO_AUTOEN,
-						  "esd_err_irq", c_conn)) {
-					c_conn->esd_err_irq_gpio = gpio;
-					c_conn->esd_err_irq = irq;
-					SDE_INFO("sde_connector_init: Request esd irq succeed! (gpio=%d irq=%d)\n", gpio, irq);
-				} else {
-					SDE_ERROR("sde_connector_init: Failed to request esd_err_irq (gpio=%d irq=%d)\n", gpio, irq);
-					gpio_free(gpio);
-				}
-			} else {
-				SDE_ERROR("sde_connector_init: Failed to request esd_err_irq gpio %d\n", gpio);
-			}
-		}
-	}
 
 	return &c_conn->base;
 

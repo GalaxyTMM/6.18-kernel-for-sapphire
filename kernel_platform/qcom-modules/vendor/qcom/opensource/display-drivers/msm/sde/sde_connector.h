@@ -614,9 +614,6 @@ struct sde_connector {
 	u32 esd_status_interval;
 	bool panel_dead;
 	bool esd_status_check;
-	int esd_err_irq;
-	int esd_err_irq_gpio;
-	bool esd_err_irq_enabled;
 	bool twm_en;
 	enum panel_op_mode expected_panel_mode;
 
