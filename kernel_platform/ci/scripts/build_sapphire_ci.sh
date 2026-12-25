@@ -85,7 +85,7 @@ $K M=$I IPA_ROOT=$I modules KERNEL_SRC=$COMMON KERNEL_ROOT=$COMMON CONFIG_ARCH_K
 
 step "oplus-modules (Stage 2: sched_assist, zram_opt, dynamic_readahead, uxmem_opt, horae_shell_temp)"
 OM=$V/oplus-modules
-$K M=$OM modules KBUILD_EXTRA_SYMBOLS="$OUT/Module.symvers" \
+$K M=$OM modules \
   KCFLAGS="-Werror=incompatible-function-pointer-types"
 
 # sapphire modules win over the tapas ones of the same name
