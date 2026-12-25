@@ -248,19 +248,38 @@ bool is_fg(uid_t uid)
 }
 EXPORT_SYMBOL_GPL(is_fg);
 
+#define SA_UCLAMP_BUCKET_DELTA	DIV_ROUND_CLOSEST(SCHED_CAPACITY_SCALE, UCLAMP_BUCKETS)
+
+static inline unsigned int sa_uclamp_bucket_id(unsigned int clamp_value)
+{
+	return min_t(unsigned int, clamp_value / SA_UCLAMP_BUCKET_DELTA,
+		     UCLAMP_BUCKETS - 1);
+}
+
 static void sa_uclamp_eff_get(void *data, struct task_struct *p,
 			      enum uclamp_id clamp_id,
 			      struct uclamp_se *uclamp_max,
 			      struct uclamp_se *uclamp_eff, int *ret)
 {
-	if (!g_sa_enabled || clamp_id != UCLAMP_MIN || !g_ux_min_uclamp)
+	unsigned int val;
+
+	if (!g_sa_enabled || !p || !uclamp_max || !uclamp_eff || !ret)
+		return;
+	if (clamp_id != UCLAMP_MIN || !g_ux_min_uclamp)
+		return;
+	if (!test_task_ux(p))
 		return;
 
-	if (test_task_ux(p) && uclamp_eff->value < g_ux_min_uclamp) {
-		uclamp_eff->value = min_t(unsigned int, g_ux_min_uclamp,
-					  uclamp_max->value);
-		*ret = 1;
-	}
+	val = min_t(unsigned int, g_ux_min_uclamp, uclamp_max->value);
+	/* uc_eff is uninitialized on the caller's stack in kernel/sched/core.c:1778! */
+	if (p->uclamp_req[UCLAMP_MIN].value >= val)
+		return;
+
+	memset(uclamp_eff, 0, sizeof(*uclamp_eff));
+	uclamp_eff->value = val;
+	uclamp_eff->bucket_id = sa_uclamp_bucket_id(val);
+	uclamp_eff->user_defined = 1;
+	*ret = 1;
 }
 
 static int sa_enabled_show(struct seq_file *m, void *v)

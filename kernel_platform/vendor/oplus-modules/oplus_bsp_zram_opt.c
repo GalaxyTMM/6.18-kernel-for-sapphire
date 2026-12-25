@@ -23,8 +23,8 @@
 #define REAPER_SZ	(SZ_1M * 32 / PAGE_SIZE)
 
 static int g_direct_swappiness = 60;
-static int g_swappiness = 160;
-static int g_hybridswapd_swappiness = 200;
+static int g_swappiness = 100;
+static int g_hybridswapd_swappiness = 120;
 static unsigned long g_allocstall_ux;
 static struct proc_dir_entry *para_entry;
 

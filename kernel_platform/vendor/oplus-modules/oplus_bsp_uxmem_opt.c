@@ -30,10 +30,11 @@
 #define KMALLOC_MAX_PAGES		8
 #define UXMEM_POOL_MAX_PAGES		2
 
+/* Conservative pool for 5.5 GiB RAM (16M order-0 + 2M order-1) */
 static const unsigned int orders[] = { 0, 1 };
 static const unsigned int page_pool_nr_pages[] = {
-	(SZ_32M >> PAGE_SHIFT),
-	(SZ_4M >> PAGE_SHIFT),
+	(SZ_16M >> PAGE_SHIFT),
+	(SZ_2M >> PAGE_SHIFT),
 };
 #define NUM_ORDERS ARRAY_SIZE(orders)
 
@@ -218,81 +219,28 @@ static void get_page_from_uxmempool(void *data, gfp_t gfp_mask, int order,
 	struct page *page = NULL;
 	int i;
 
-	if (current_is_key_task() && !(gfp_mask & __GFP_DMA32)) {
-		page = ux_alloc_from_pool(order, migratetype);
-		if (page && !page_count(page)) {
-			set_page_private(page, 0);
-			set_page_count(page, 1);
-			if (gfp_mask & __GFP_ZERO) {
-				for (i = 0; i < (1 << order); i++)
-					clear_highpage(page + i);
-			}
-		}
+	if (in_interrupt() ||
+	    (gfp_mask & (__GFP_DMA32 | __GFP_DMA | __GFP_HIGHMEM | __GFP_COMP | __GFP_ACCOUNT)))
+		return;
+	if (!current_is_key_task())
+		return;
+
+	page = ux_alloc_from_pool(order, migratetype);
+	if (!page)
+		return;
+
+	if (gfp_mask & __GFP_ZERO) {
+		for (i = 0; i < (1 << order); i++)
+			clear_highpage(page + i);
 	}
 	*p_page = page;
-}
-
-static void uxmempool_refill(void *data, struct page *page, int order,
-			     int migratetype, bool *bypass)
-{
-	long free_pages = global_zone_page_state(NR_FREE_PAGES);
-
-	if (migratetype <= MIGRATE_MOVABLE &&
-	    page_zonenum(page) == ZONE_NORMAL &&
-	    free_pages > (long)ux_low_wm_pages) {
-		if (ux_refill_pool(page, order, migratetype))
-			*bypass = true;
-	}
 }
 
 static void kvmalloc_check_use_vmalloc(void *data, size_t size,
 				       gfp_t *kmalloc_flags, bool *use_vmalloc)
 {
-	if (test_task_ux(current) && size > UXMEM_POOL_MAX_PAGES * PAGE_SIZE) {
-		*kmalloc_flags &= ~__GFP_DIRECT_RECLAIM;
-		*use_vmalloc = false;
-	} else if (!test_task_ux(current) && size >= KMALLOC_MAX_PAGES * PAGE_SIZE) {
+	if (!test_task_ux(current) && size >= KMALLOC_MAX_PAGES * PAGE_SIZE)
 		*use_vmalloc = true;
-	}
-}
-
-static void should_alloc_pages_retry(void *data, gfp_t gfp_mask, int order,
-				     int *alloc_flags, int migratetype,
-				     struct zone *preferred_zone,
-				     struct page **p_page,
-				     bool *should_alloc_retry)
-{
-	if (unlikely(test_task_ux(current)) && !in_interrupt() &&
-	    preferred_zone->nr_reserved_highatomic >= (SZ_8M >> PAGE_SHIFT) &&
-	    !(gfp_mask & __GFP_NORETRY))
-		*should_alloc_retry = true;
-	else
-		*should_alloc_retry = false;
-}
-
-static void unreserve_highatomic_bypass(void *data, bool force,
-					struct zone *zone,
-					bool *skip_unreserve_highatomic)
-{
-	if (!force && zone->nr_reserved_highatomic <= (SZ_16M >> PAGE_SHIFT))
-		*skip_unreserve_highatomic = true;
-}
-
-static void fill_pcplist_from_uxmempool(void *data, unsigned int order,
-					struct per_cpu_pages *pcp,
-					int migratetype, struct list_head *list)
-{
-	struct page *page;
-
-	if (!current_is_key_task())
-		return;
-	page = ux_alloc_from_pool(order,
-				  migratetype == get_cma_migrate_type() ?
-				  MIGRATE_MOVABLE : migratetype);
-	if (page) {
-		list_add_tail(&page->lru, list);
-		pcp->count += 1 << order;
-	}
 }
 
 static ssize_t ux_page_pool_write(struct file *file, const char __user *buff,
@@ -406,23 +354,11 @@ static int __init uxmem_opt_init(void)
 	ret = register_trace_android_vh_alloc_pages_reclaim_bypass(get_page_from_uxmempool, NULL);
 	if (ret)
 		pr_warn("alloc_pages_reclaim_bypass failed: %d\n", ret);
-	ret = register_trace_android_vh_free_unref_page_bypass(uxmempool_refill, NULL);
-	if (ret)
-		pr_warn("free_unref_page_bypass failed: %d\n", ret);
 	ret = register_trace_android_vh_kvmalloc_node_use_vmalloc(kvmalloc_check_use_vmalloc, NULL);
 	if (ret)
 		pr_warn("kvmalloc_node_use_vmalloc failed: %d\n", ret);
-	ret = register_trace_android_vh_should_alloc_pages_retry(should_alloc_pages_retry, NULL);
-	if (ret)
-		pr_warn("should_alloc_pages_retry failed: %d\n", ret);
-	ret = register_trace_android_vh_unreserve_highatomic_bypass(unreserve_highatomic_bypass, NULL);
-	if (ret)
-		pr_warn("unreserve_highatomic_bypass failed: %d\n", ret);
-	ret = register_trace_android_vh_rmqueue_bulk_bypass(fill_pcplist_from_uxmempool, NULL);
-	if (ret)
-		pr_warn("rmqueue_bulk_bypass failed: %d\n", ret);
 
-	pr_info("init done\n");
+	pr_info("init done (16M/2M clean pool)\n");
 	return 0;
 }
 
@@ -430,11 +366,7 @@ static void __exit uxmem_opt_exit(void)
 {
 	int i;
 
-	unregister_trace_android_vh_rmqueue_bulk_bypass(fill_pcplist_from_uxmempool, NULL);
-	unregister_trace_android_vh_unreserve_highatomic_bypass(unreserve_highatomic_bypass, NULL);
-	unregister_trace_android_vh_should_alloc_pages_retry(should_alloc_pages_retry, NULL);
 	unregister_trace_android_vh_kvmalloc_node_use_vmalloc(kvmalloc_check_use_vmalloc, NULL);
-	unregister_trace_android_vh_free_unref_page_bypass(uxmempool_refill, NULL);
 	unregister_trace_android_vh_alloc_pages_reclaim_bypass(get_page_from_uxmempool, NULL);
 	ux_page_pool_enabled = false;
 	if (ux_page_pool_tsk)
