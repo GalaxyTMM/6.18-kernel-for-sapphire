@@ -4,8 +4,8 @@
  */
 #ifndef _OPLUS_PROJECT_H_
 #define _OPLUS_PROJECT_H_
-#include "oplus_project_data_ocdt.h"
-#include "oplus_project_oldcdt.h"
+#include "../boot/oplus_project_data_ocdt.h"
+#include "../boot/oplus_project_oldcdt.h"
 
 #define ALIGN4(s) ((sizeof(s) + 3)&(~0x3))
 
