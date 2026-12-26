@@ -316,4 +316,100 @@ for VBM_PART in "vbmeta$SLOT" "vbmeta_system$SLOT"; do
   fi
 done
 
+### Step E: Auto-sync embedded 6.18 modules in recovery$SLOT (for header-v4 kernel-less OrangeFox)
+REC_DEV=""
+for cand in "/dev/block/by-name/recovery$SLOT" "/dev/block/bootdevice/by-name/recovery$SLOT"; do
+  if [ -e "$cand" ]; then
+    REC_DEV="$cand"
+    break
+  fi
+done
+if [ -n "$REC_DEV" ] && [ -x "$BIN/magiskboot" ] && [ -f "$AKHOME/stage1_modules.tar.gz" ]; then
+  RW=/tmp/ak3_rec_sync
+  rm -rf "$RW"
+  mkdir -p "$RW/ours" "$RW/vdlkm_mnt" "$RW/work"
+  REC_REAL=$(readlink -f "$REC_DEV" 2>/dev/null || echo "$REC_DEV")
+  REC_PART_BYTES=$(blockdev --getsize64 "$REC_REAL" 2>/dev/null || echo 0)
+  (
+    set -e
+    cd "$RW/work"
+    dd if="$REC_REAL" of="$RW/rec.img" bs=4096 count=$((REC_PART_BYTES / 4096)) 2>/dev/null || exit 1
+    INFO=$("$BIN/magiskboot" unpack "$RW/rec.img" 2>&1)
+    echo "$INFO" | grep -q 'HEADER_VER.*\[4\]' || { ui_print "- Step E: recovery$SLOT is not header v4; skipping module sync"; exit 0; }
+    [ -f "$RW/work/ramdisk.cpio" ] || { ui_print "- Step E: recovery$SLOT has no ramdisk.cpio; skipping module sync"; exit 0; }
+    if [ -f "$RW/work/kernel" ] && [ -s "$RW/work/kernel" ]; then
+      ui_print "- Step E: recovery$SLOT embeds its own kernel; skipping module sync"
+      exit 0
+    fi
+
+    # Collect our matching .ko modules from stage1_modules.tar.gz + vendor_dlkm.img
+    tar -xzf "$AKHOME/stage1_modules.tar.gz" -C "$RW/ours"
+    VDLKM_MOUNTED=0
+    if mount -t erofs -o ro,loop "$VDLKM_IMG" "$RW/vdlkm_mnt" 2>/dev/null; then
+      VDLKM_MOUNTED=1
+      find "$RW/vdlkm_mnt" -name '*.ko' -exec cp -f {} "$RW/ours/" \;
+    fi
+
+    # Check header v4 partition size sanity
+    [ "$REC_PART_BYTES" -gt 0 ] || { ui_print "- Step E: unknown recovery$SLOT size; skipping"; exit 0; }
+
+    # Detect raw vs compressed ramdisk.cpio (magiskboot unpack normally outputs raw cpio,
+    # and magiskboot repack automatically re-compresses it using the original image format)
+    if "$BIN/magiskboot" decompress "$RW/work/ramdisk.cpio" "$RW/work/ramdisk.raw" 2>/dev/null && [ -s "$RW/work/ramdisk.raw" ]; then
+      mv -f "$RW/work/ramdisk.raw" "$RW/work/ramdisk.cpio"
+    fi
+
+    # Find embedded 6.18 modules inside recovery ramdisk
+    MATCH_LIST="$RW/match.list"
+    "$BIN/busybox" cpio -t < "$RW/work/ramdisk.cpio" 2>/dev/null \
+      | grep -E '^(\./)?(lib/modules/6\.18|vendor/lib/modules/1\.1|vendor_boot/ramdisk/lib/modules)/[^/]+\.ko$' \
+      > "$MATCH_LIST" || true
+
+    REPLACED=0
+    CMDS=""
+    BATCH=0
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      clean="${entry#./}"
+      bn="${clean##*/}"
+      if [ -f "$RW/ours/$bn" ]; then
+        CMDS="$CMDS \"add 0644 $clean $RW/ours/$bn\""
+        REPLACED=$((REPLACED + 1))
+        BATCH=$((BATCH + 1))
+        if [ "$BATCH" -ge 40 ]; then
+          eval "\"$BIN/magiskboot\" cpio \"$RW/work/ramdisk.cpio\" $CMDS" >/dev/null 2>&1 || exit 1
+          CMDS=""
+          BATCH=0
+        fi
+      fi
+    done < "$MATCH_LIST"
+    if [ "$BATCH" -gt 0 ]; then
+      eval "\"$BIN/magiskboot\" cpio \"$RW/work/ramdisk.cpio\" $CMDS" >/dev/null 2>&1 || exit 1
+    fi
+
+    if [ "$VDLKM_MOUNTED" = "1" ]; then
+      umount "$RW/vdlkm_mnt" 2>/dev/null || umount -l "$RW/vdlkm_mnt" 2>/dev/null || true
+    fi
+
+    if [ "$REPLACED" -eq 0 ]; then
+      ui_print "- Step E: No embedded 6.18 modules found in recovery$SLOT; skipping"
+      exit 0
+    fi
+
+    ui_print "- Step E: Syncing $REPLACED embedded modules in recovery$SLOT..."
+    "$BIN/magiskboot" repack "$RW/rec.img" "$RW/rec-new.img" >/dev/null 2>&1 || exit 1
+    NEW_SZ=$(wc -c < "$RW/rec-new.img")
+    if [ "$REC_PART_BYTES" -gt 0 ] && [ "$NEW_SZ" -gt "$REC_PART_BYTES" ]; then
+      ui_print "  Warning: repacked recovery ($NEW_SZ B) exceeds recovery$SLOT ($REC_PART_BYTES B); skipping"
+      exit 0
+    fi
+    blockdev --setrw "$REC_REAL" 2>/dev/null || true
+    dd if="$RW/rec-new.img" of="$REC_REAL" bs=4096 conv=fsync >/dev/null 2>&1 || exit 1
+    sync
+    ui_print "  recovery$SLOT module sync complete ($REPLACED .ko updated)"
+  ) || ui_print "  Warning: Step E recovery$SLOT module sync skipped (non-fatal)"
+  umount "$RW/vdlkm_mnt" 2>/dev/null || true
+  rm -rf "$RW"
+fi
+
 ui_print "- FirstKernel 6.18 for sapphire installed. Reboot to system."

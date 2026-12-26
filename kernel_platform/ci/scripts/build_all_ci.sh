@@ -27,8 +27,7 @@ OUT_DIR="${OUT_DIR:-$WS_ROOT/out-release}"
 VARIANT="${VARIANT:-bakasu}"
 LTO_MODE="${LTO_MODE:-full}"
 if [ -z "${LOCALVERSION+x}" ] || [ -z "$LOCALVERSION" ]; then
-  LOCALVERSION="$(grep -oE '^CONFIG_LOCALVERSION="[^"]*"' "$ASSETS/gki_618.config" | cut -d'"' -f2 || true)"
-  LOCALVERSION="${LOCALVERSION:--FirstKernel}"
+  LOCALVERSION="-android17-6.18-2026-12_r4"
 fi
 STAGE="${STAGE:-all}"
 KV="$(awk '/^VERSION =/{v=$3} /^PATCHLEVEL =/{p=$3} /^SUBLEVEL =/{s=$3} END{print v"."p"."s}' "$COMMON/Makefile")"
