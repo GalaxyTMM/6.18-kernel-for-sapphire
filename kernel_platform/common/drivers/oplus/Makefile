@@ -1,4 +1,5 @@
-subdir-ccflags-y += -Wno-missing-prototypes -Wno-missing-declarations \
+subdir-ccflags-y += -I$(srctree)/drivers/oplus/include \
+	-Wno-missing-prototypes -Wno-missing-declarations \
 	-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \
 	-Wno-strict-prototypes -Wno-sizeof-pointer-memaccess
 

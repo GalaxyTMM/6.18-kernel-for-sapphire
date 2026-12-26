@@ -24,6 +24,7 @@
 #include <linux/jump_label.h>
 #include <linux/sched.h>
 #include <linux/string.h>
+#include <soc/oplus/boot/boot_mode.h>
 #if IS_ENABLED(CONFIG_ALLOC_ADJUST_FLAGS)
 #include <trace/hooks/iommu.h>
 #endif
@@ -602,6 +603,11 @@ static void remove_kswapd_nice_proc(void)
 static int __init kswapd_opt_init(void)
 {
 	int ret = 0;
+
+	if (oplus_is_recovery_mode()) {
+		pr_info("%s: recovery mode, skipping kswapd_opt hooks\n", __func__);
+		return 0;
+	}
 
 	ret = register_alloc_adjust_flags();
 	if (ret)

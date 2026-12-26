@@ -5,6 +5,8 @@
 #ifndef _OPLUS_BOOT_H
 #define _OPLUS_BOOT_H
 
+#include <linux/types.h>
+
 enum { MSM_BOOT_MODE__NORMAL,
        MSM_BOOT_MODE__FASTBOOT,
        MSM_BOOT_MODE__RECOVERY,
@@ -28,6 +30,16 @@ extern bool qpnp_is_charger_reboot(void);
 
 #if IS_ENABLED(CONFIG_OPLUS_SYSTEM_KERNEL_QCOM)
 extern bool op_is_monitorable_boot(void);
+#endif
+#if IS_ENABLED(CONFIG_OPLUS_BOOT)
+extern bool oplus_is_recovery_mode(void);
+extern bool oplus_bootarg_get_value(const char *key, char *out, size_t out_sz);
+#else
+static inline bool oplus_is_recovery_mode(void) { return false; }
+static inline bool oplus_bootarg_get_value(const char *key, char *out, size_t out_sz)
+{
+	return false;
+}
 #endif
 extern int phx_is_normal_mode(void);
 extern int get_boot_mode(void);

@@ -25,6 +25,7 @@
 #include <linux/netfilter_ipv6.h>
 #include <linux/skbuff.h>
 #include <linux/spinlock.h>
+#include <soc/oplus/boot/boot_mode.h>
 
 static int s_debug = 0;
 static int s_enable = 1;
@@ -659,6 +660,11 @@ static int init_ovnet_dev_all(void)
 static int __init ovnet_dev_init(void)
 {
 	int ret = 0;
+
+	if (oplus_is_recovery_mode()) {
+		pr_info("OVNET: recovery mode, skipping ovnet init\n");
+		return 0;
+	}
 
 	logk("ovnet_dev_init...");
 	spin_lock_init(&s_if_lock);

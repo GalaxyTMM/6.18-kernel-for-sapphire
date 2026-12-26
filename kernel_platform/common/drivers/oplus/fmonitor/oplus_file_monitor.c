@@ -51,6 +51,7 @@ android_fstrace_get_pathname(char *buf, int buflen, struct inode *inode)
 #endif
 #include "../../../fs/f2fs/f2fs.h"
 #include <trace/events/f2fs.h>
+#include <soc/oplus/boot/boot_mode.h>
 static struct proc_dir_entry *file_monitor_procfs = NULL;
 static struct proc_dir_entry *path_filter_file = NULL;
 static struct proc_dir_entry *remove_event_file = NULL;
@@ -230,10 +231,14 @@ static void cb_f2fs_unlink_enter(void *ignore, struct inode *dir,
 {
 	int written = 0;
 	char *file;
-	struct inode *inode = d_inode(dentry);
+	struct inode *inode;
 	char *path, pathbuf[MAX_TRACE_PATHBUF_LEN];
 
-	if (g_unlink_switch == 0) {
+	if (g_unlink_switch == 0 || !dentry) {
+		return;
+	}
+	inode = d_inode(dentry);
+	if (!inode) {
 		return;
 	}
 
@@ -320,7 +325,8 @@ static int __init file_monitor_init(void)
 	memset(pfliter_buf, 0, sizeof(pfliter_buf));
 	memset(remove_buf, 0, sizeof(remove_buf));
 	strcpy(pfliter_buf, "file_monitor");
-	file_monitor_register_tracepoints();
+	if (!oplus_is_recovery_mode())
+		file_monitor_register_tracepoints();
 
 	return 0;
 }

@@ -20,6 +20,7 @@
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <trace/hooks/signal.h>
+#include <soc/oplus/boot/boot_mode.h>
 
 #define SIGKILL_RECORD_SIZE 20
 #define SYSTEM_UID 1000
@@ -143,6 +144,11 @@ static void record_sigkill_reason(void *unused, int sig, struct task_struct *cur
 static int __init sigkill_diagnosis_init(void)
 {
 	struct proc_dir_entry *root_dir_entry;
+
+	if (oplus_is_recovery_mode()) {
+		pr_info("recovery mode, skipping sigkill_diagnosis hook\n");
+		return 0;
+	}
 
 	g_sigkill_records = kzalloc(sizeof(*g_sigkill_records), GFP_KERNEL);
 	if (g_sigkill_records == NULL) {

@@ -26,7 +26,10 @@ OUT_DIR="${OUT_DIR:-$WS_ROOT/out-release}"
 
 VARIANT="${VARIANT:-bakasu}"
 LTO_MODE="${LTO_MODE:-full}"
-LOCALVERSION="${LOCALVERSION:--android17-6.18-2026-12_r4}"
+if [ -z "${LOCALVERSION+x}" ] || [ -z "$LOCALVERSION" ]; then
+  LOCALVERSION="$(grep -oE '^CONFIG_LOCALVERSION="[^"]*"' "$ASSETS/gki_618.config" | cut -d'"' -f2 || true)"
+  LOCALVERSION="${LOCALVERSION:--FirstKernel}"
+fi
 STAGE="${STAGE:-all}"
 KV="$(awk '/^VERSION =/{v=$3} /^PATCHLEVEL =/{p=$3} /^SUBLEVEL =/{s=$3} END{print v"."p"."s}' "$COMMON/Makefile")"
 if [ "$LOCALVERSION" = "-android17-8-gauto" ] || [ "$LOCALVERSION" = "-android17-8" ]; then
@@ -246,26 +249,131 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_KSWAPD_OPT \
   --enable OPLUS_FMONITOR
 
-# Stage 3: Optimization & debug bloat removal (keeps KSU, SUSFS, BTF/BPF, KPROBES, PSTORE, SELINUX)
-# SM6225 (sapphire) is ARMv8.0-A (0x801 A53 + 0xd09 A73): disable unsupported MTE/SVE.
+# Stage 2/Recovery safety: ensure all ramdisk decompressors and core recovery options are enabled
+"$COMMON/scripts/config" --file "$OUT/.config" \
+  --enable BLK_DEV_INITRD \
+  --enable RD_GZIP \
+  --enable RD_BZIP2 \
+  --enable RD_LZMA \
+  --enable RD_XZ \
+  --enable RD_LZO \
+  --enable RD_LZ4 \
+  --enable RD_ZSTD \
+  --enable TMPFS \
+  --enable TMPFS_XATTR \
+  --enable TMPFS_POSIX_ACL \
+  --enable EXT4_FS \
+  --enable F2FS_FS \
+  --enable EROFS_FS \
+  --enable VFAT_FS \
+  --enable EXFAT_FS \
+  --enable FUSE_FS \
+  --enable DM_CRYPT \
+  --enable BLK_INLINE_ENCRYPTION \
+  --enable USB_GADGET \
+  --enable USB_CONFIGFS \
+  --enable USB_CONFIGFS_F_FS \
+  --enable USB_DWC3 \
+  --enable USB_DWC3_QCOM \
+  --enable SCSI_UFSHCD \
+  --enable PSTORE \
+  --enable PSTORE_RAM \
+  --enable PSTORE_CONSOLE
+
+# Stage 3: Safe optimization & debug bloat removal (keeps KSU, SUSFS, BTF/BPF, KPROBES, PSTORE, SELINUX)
+# Keep SLUB_DEBUG (with SLUB_DEBUG_ON=n), ARM64_MTE, and ARM64_SVE enabled so core struct layouts
+# (kmem_cache, task_struct, mm_struct) and MODVERSIONS remain ABI-compatible with GKI 6.18 recovery modules.
 "$COMMON/scripts/config" --file "$OUT/.config" \
   --disable KASAN \
   --disable KASAN_HW_TAGS \
   --disable KASAN_VMALLOC \
   --disable SCHEDSTATS \
-  --disable ARM64_MTE \
-  --disable ARM64_SVE \
+  --enable SLUB_DEBUG \
+  --disable SLUB_DEBUG_ON \
+  --enable ARM64_MTE \
+  --enable ARM64_SVE \
   --disable BLK_DEBUG_FS \
   --disable PM_DEBUG \
-  --disable SLUB_DEBUG \
   --disable IOSCHED_BFQ \
   --enable STRIP_ASM_SYMS
 
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
-echo "=== Config Audit (KSU / SUSFS / Oplus / Optimization) ==="
-grep -E "^#? ?CONFIG_(KSU([A-Z0-9_]*)|OPLUS_[A-Z0-9_]+|KASAN([A-Z0-9_]*)|SCHEDSTATS|ARM64_MTE|ARM64_SVE|BLK_DEBUG_FS|PM_DEBUG|SLUB_DEBUG|IOSCHED_BFQ|MQ_IOSCHED_(DEFAULT_)?SM6225|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG([A-Z0-9_]*)|LRU_GEN([A-Z0-9_]*)|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE([A-Z0-9_]*)|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_XATTR|TMPFS_POSIX_ACL|SECURITY_SELINUX)=" "$OUT/.config" | sort || true
-echo "========================================================="
+echo "=== Config Audit (KSU / SUSFS / Oplus / Recovery / Optimization) ==="
+grep -E "^#? ?CONFIG_(KSU([A-Z0-9_]*)|OPLUS_[A-Z0-9_]+|KASAN([A-Z0-9_]*)|SCHEDSTATS|ARM64_MTE|ARM64_SVE|BLK_DEBUG_FS|PM_DEBUG|SLUB_DEBUG(_ON)?|IOSCHED_BFQ|MQ_IOSCHED_(DEFAULT_)?SM6225|STRIP_ASM_SYMS|DEBUG_INFO_BTF|LTO_CLANG([A-Z0-9_]*)|LRU_GEN([A-Z0-9_]*)|TCP_CONG_BBR|DEFAULT_BBR|PREEMPT|HZ_250|RELR|ZRAM|ZSMALLOC|PSTORE([A-Z0-9_]*)|KPROBES|BPF_SYSCALL|OVERLAY_FS|TMPFS_XATTR|TMPFS_POSIX_ACL|SECURITY_SELINUX|BLK_DEV_INITRD|RD_(GZIP|BZIP2|LZMA|XZ|LZO|LZ4|ZSTD)|DM_CRYPT|BLK_INLINE_ENCRYPTION|USB_CONFIGFS(_F_FS)?|USB_DWC3(_QCOM)?|SCSI_UFSHCD|EXT4_FS|F2FS_FS|EROFS_FS|VFAT_FS|EXFAT_FS|FUSE_FS)=" "$OUT/.config" | sort || true
+echo "=================================================================="
+
+echo "=== Automated Config Verification ==="
+MISSING_CFGS=""
+REQUIRED_CFGS=(
+  CONFIG_OPLUS_SYSTEM_KERNEL_QCOM
+  CONFIG_OPLUS_BOOT
+  CONFIG_OPLUS_FORCE_SHUTDOWN
+  CONFIG_OPLUS_PROJECT
+  CONFIG_OPLUS_DEVICE_INFO
+  CONFIG_OPLUS_VNET
+  CONFIG_OPLUS_HANS
+  CONFIG_OPLUS_MEM_CORE
+  CONFIG_OPLUS_PROCESS_RECLAIM
+  CONFIG_OPLUS_PROACTIVE_COMPACT
+  CONFIG_OPLUS_DUMP_TASKS_MEM
+  CONFIG_OPLUS_SIGKILL_DIAGNOSIS
+  CONFIG_OPLUS_KSWAPD_OPT
+  CONFIG_OPLUS_FMONITOR
+  CONFIG_BLK_DEV_INITRD
+  CONFIG_RD_GZIP
+  CONFIG_RD_BZIP2
+  CONFIG_RD_LZMA
+  CONFIG_RD_XZ
+  CONFIG_RD_LZO
+  CONFIG_RD_LZ4
+  CONFIG_RD_ZSTD
+  CONFIG_TMPFS
+  CONFIG_TMPFS_XATTR
+  CONFIG_TMPFS_POSIX_ACL
+  CONFIG_EXT4_FS
+  CONFIG_F2FS_FS
+  CONFIG_EROFS_FS
+  CONFIG_VFAT_FS
+  CONFIG_EXFAT_FS
+  CONFIG_FUSE_FS
+  CONFIG_DM_CRYPT
+  CONFIG_BLK_INLINE_ENCRYPTION
+  CONFIG_CRYPTO_AES
+  CONFIG_CRYPTO_XTS
+  CONFIG_CRYPTO_SHA256
+  CONFIG_CRYPTO_SHA512
+  CONFIG_USB_GADGET
+  CONFIG_USB_CONFIGFS
+  CONFIG_USB_CONFIGFS_F_FS
+  CONFIG_USB_DWC3
+  CONFIG_USB_DWC3_QCOM
+  CONFIG_SCSI_UFSHCD
+  CONFIG_PSTORE
+  CONFIG_PSTORE_RAM
+  CONFIG_SECURITY_SELINUX
+  CONFIG_BPF_SYSCALL
+  CONFIG_SLUB_DEBUG
+  CONFIG_ARM64_MTE
+  CONFIG_ARM64_SVE
+)
+if [ "$VARIANT" = "bakasu" ] || [ "$VARIANT" = "sukisu" ]; then
+  REQUIRED_CFGS+=(CONFIG_KSU)
+fi
+if [ "$VARIANT" = "bakasu" ]; then
+  REQUIRED_CFGS+=(CONFIG_KSU_SUSFS)
+fi
+for sym in "${REQUIRED_CFGS[@]}"; do
+  if ! grep -qx "${sym}=y" "$OUT/.config"; then
+    echo "ERROR: required built-in config missing after olddefconfig: ${sym}=y" >&2
+    MISSING_CFGS="$MISSING_CFGS $sym"
+  fi
+done
+if [ -n "$MISSING_CFGS" ]; then
+  echo "ABORT: missing configs:$MISSING_CFGS" >&2
+  exit 1
+fi
+echo "OK: all ${#REQUIRED_CFGS[@]} required Oplus/Recovery/KSU configs verified =y"
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="
 print_stats "Phase 2 start"
@@ -277,6 +385,23 @@ run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   Image
 print_stats "Phase 2 Image done"
+echo "=== Automated System.map Verification (Oplus built-ins) ==="
+for sym in register_devinfo register_device_proc get_project get_PCB_Version oplus_is_recovery_mode oplus_bootarg_get_value; do
+  if grep -qE " [TtDdRr] ${sym}$" "$OUT/System.map"; then
+    echo "OK symbol: $sym"
+  else
+    echo "ERROR: symbol $sym missing from System.map!" >&2
+    exit 1
+  fi
+done
+for init_sym in device_info_init oplus_project_init; do
+  if grep -qE "${init_sym}" "$OUT/System.map"; then
+    echo "OK init symbol: $init_sym"
+  else
+    echo "ERROR: init symbol $init_sym missing from System.map!" >&2
+    exit 1
+  fi
+done
 run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   modules

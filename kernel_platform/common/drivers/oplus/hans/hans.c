@@ -20,6 +20,7 @@
 #include <linux/skbuff.h>
 #include <net/sock.h>
 #include <net/genetlink.h>
+#include <soc/oplus/boot/boot_mode.h>
 #include "hans.h"
 
 #define NETLINK_PORT_HANS        (0x15356)
@@ -295,6 +296,11 @@ void unregister_hans_vendor_hooks(void)
 
 static int __init hans_core_init(void)
 {
+	if (oplus_is_recovery_mode()) {
+		pr_info("%s: recovery mode, skipping HANS hooks\n", __func__);
+		return HANS_NOERROR;
+	}
+
         if (genl_register_family(&hans_genl_family) != 0) {
                 pr_err("%s: genl_register_family error!\n", __func__);
 		goto genl_failed;

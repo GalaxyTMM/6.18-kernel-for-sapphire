@@ -20,6 +20,8 @@ config OPLUS_PROJECT
 
 config OPLUS_DEVICE_INFO
 	bool "Oplus device info (/proc/devinfo)"
+	select OPLUS_SYSTEM_KERNEL_QCOM
+	select OPLUS_BOOT
 	default n
 
 config OPLUS_VNET

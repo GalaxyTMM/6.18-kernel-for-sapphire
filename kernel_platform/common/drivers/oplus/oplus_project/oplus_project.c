@@ -12,6 +12,7 @@
 #include <linux/version.h>
 #include <linux/types.h>
 
+#include <soc/oplus/boot/boot_mode.h>
 #include <soc/oplus/boot/oplus_project.h>
 
 #define SMEM_PROJECT    135
@@ -164,11 +165,30 @@ static int __init cdt_setup(char *str)
 }
 //__setup("cdt_integrity=", cdt_setup);
 
+static unsigned int oplus_project_bootarg_uint(const char *key, int base)
+{
+    char buf[64];
+    unsigned int val = 0;
+
+    if (!oplus_bootarg_get_value(key, buf, sizeof(buf)))
+        return 0;
+    if (kstrtouint(buf, base, &val))
+        return 0;
+    return val;
+}
+
 unsigned int get_project(void)
 {
-    init_project_version();
+    unsigned int prj;
 
-    return g_project? g_project->nDataBCDT.ProjectNo : 0;
+    init_project_version();
+    if (g_project)
+        return g_project->nDataBCDT.ProjectNo;
+
+    prj = oplus_project_bootarg_uint("androidboot.prjname", 0);
+    if (!prj)
+        prj = oplus_project_bootarg_uint("oplusboot.prjname", 0);
+    return prj;
 }
 EXPORT_SYMBOL(get_project);
 
@@ -191,34 +211,56 @@ unsigned int is_new_cdt(void)/*Q and R is new*/
 
 unsigned int get_PCB_Version(void)
 {
-    init_project_version();
+    unsigned int pcb;
 
-    return g_project ? g_project->nDataSCDT.PCB : 0;
+    init_project_version();
+    if (g_project)
+        return g_project->nDataSCDT.PCB;
+
+    pcb = oplus_project_bootarg_uint("androidboot.pcb_version", 0);
+    if (!pcb)
+        pcb = oplus_project_bootarg_uint("oplusboot.pcb_version", 0);
+    return pcb;
 }
 EXPORT_SYMBOL(get_PCB_Version);
 
 unsigned int get_Oplus_Boot_Mode(void)
 {
     init_project_version();
+    if (g_project)
+        return g_project->nDataSCDT.OplusBootMode;
 
-    return g_project?g_project->nDataSCDT.OplusBootMode:0;
+    if (oplus_is_recovery_mode())
+        return MSM_BOOT_MODE__RECOVERY;
+
+    return MSM_BOOT_MODE__NORMAL;
 }
 EXPORT_SYMBOL(get_Oplus_Boot_Mode);
 
 int32_t get_Modem_Version(void)
 {
-    init_project_version();
+    unsigned int rf;
 
+    init_project_version();
     /*cdt return modem,ocdt return RF*/
-    return g_project ? g_project->nDataSCDT.RF : 0;
+    if (g_project)
+        return g_project->nDataSCDT.RF;
+
+    rf = oplus_project_bootarg_uint("androidboot.rf_version", 0);
+    return (int32_t)rf;
 }
 EXPORT_SYMBOL(get_Modem_Version);
 
 int32_t get_Operator_Version(void)
 {
-    init_project_version();
+    unsigned int op;
 
-    return g_project ? g_project->nDataSCDT.Operator : 0;
+    init_project_version();
+    if (g_project)
+        return g_project->nDataSCDT.Operator;
+
+    op = oplus_project_bootarg_uint("androidboot.operator", 0);
+    return (int32_t)op;
 }
 EXPORT_SYMBOL(get_Operator_Version);
 
@@ -304,10 +346,20 @@ EXPORT_SYMBOL(get_oplus_feature);
 unsigned int get_serialID(void)
 {
     unsigned int serial_id = 0;
+    char buf[64];
 
-    if (sscanf(serial_no, "%x", &serial_id) != 1)
-        return 0;
-    return serial_id;
+    if (sscanf(serial_no, "%x", &serial_id) == 1 && serial_id != 0)
+        return serial_id;
+
+    if (oplus_bootarg_get_value("androidboot.serialno", buf, sizeof(buf))) {
+        size_t len = strlen(buf);
+        const char *tail = len > 8 ? buf + len - 8 : buf;
+
+        if (sscanf(tail, "%x", &serial_id) == 1)
+            return serial_id;
+    }
+
+    return 0;
 }
 EXPORT_SYMBOL(get_serialID);
 
@@ -315,8 +367,10 @@ static void dump_ocp_info(struct seq_file *s)
 {
     init_project_version();
 
-    if (!g_project)
+    if (!g_project) {
+        seq_printf(s, "ocp: 0 0x0 0 0x0 0 0\n");
         return;
+    }
 
     seq_printf(s, "ocp: %d 0x%x %d 0x%x %c %c",
         g_project->nDataSCDT.PmicOcp[0],
@@ -337,8 +391,10 @@ static void dump_oplus_feature(struct seq_file *s)
     int i = 0;
 	init_project_version();
 
-	if (!g_project)
+	if (!g_project) {
+		seq_printf(s, "0\n");
 		return;
+	}
 
 	for(i = 0;i < FEATURE_COUNT; i++) {
 		seq_printf(s, "%u\t", g_project->nDataBCDT.Feature[i]);

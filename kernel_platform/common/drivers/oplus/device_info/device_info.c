@@ -22,6 +22,8 @@
 #include <linux/version.h>
 #include <linux/mmc/host.h>
 #include <linux/libfdt.h>
+#include <linux/mm.h>
+#include <soc/oplus/boot/boot_mode.h>
 #if !(defined(CONFIG_MTK_PLATFORM) || defined(CONFIG_OPLUS_DEVICE_INFO_MTK_PLATFORM))
 #endif
 #include <linux/string.h>
@@ -131,14 +133,17 @@ check_id_match(const char *label, const char *id_match, int id)
 {
 	struct o_hw_id *pos = NULL;
 
+	if (!g_dev_info || !label)
+		return false;
+
 	list_for_each_entry(pos, & (g_dev_info->dev_list), list)
 {
-		if (sizeof(label) != sizeof(pos->label)) {
+		if (!pos->label) {
 			continue;
 		}
 		if (!strcasecmp(pos->label, label)) {
 			if (id_match) {
-				if (!strcasecmp(pos->match, id_match)) {
+				if (pos->match && !strcasecmp(pos->match, id_match)) {
 					return true;
 				}
 			} else {
@@ -383,11 +388,12 @@ int register_devinfo(char *name, struct manufacture_info *info)
 {
 	struct proc_dir_entry *d_entry;
 
-	if (!info) {
+	if (!g_parent || !name || !info) {
 		return -EINVAL;
 	}
 
-	memcpy(info->name, name, strlen(name) > INFO_LEN-1?INFO_LEN-1:strlen(name));
+	memset(info->name, 0, sizeof(info->name));
+	strscpy(info->name, name, sizeof(info->name));
 
 	d_entry = proc_create_data(name, S_IRUGO, g_parent, &device_node_fops, info);
 	if (!d_entry) {
@@ -813,7 +819,7 @@ reinit_aboard_id_for_brandon(struct device *dev, struct device_info *dev_info)
 
 	adc_value /= 1000;
 	dev_msg("adc value %d\n", adc_value);
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 	operate = get_Operator_Version();
 #else
 	operate = 0;
@@ -866,12 +872,18 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 	uint32_t *ignore_list = NULL;
 	/*#endif OPLUS_TP_FEATURE_BASIC*/
 
-	if (!dev) {
+	if (!dev && dev_info) {
 		dev = dev_info->dev;
 	}
 
 	if (!info) {
 		return -ENODEV;
+	}
+
+	if (!dev || !dev->of_node) {
+		info->version = "QCOM";
+		info->manufacture = "rf-match";
+		return 0;
 	}
 
 	if (of_property_read_bool(dev->of_node, "sub_brandon_support")) {
@@ -919,7 +931,7 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 				return -ENOMEM;
 			} else {
 				for (i = 0; i < ignore_size; i++) {
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 					dev_msg("ignore list doing match %d %d %d\n", i, *(ignore_list + i), get_project());
 					if (*(ignore_list + i) == get_project()) {
 						dev_msg("found in ignore list %d going to return success\n", get_project());
@@ -935,7 +947,7 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 				return -ENOMEM;
 			}
 		} else {
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 			dev_msg("not in ignore list, continue other match process %d\n", get_project());
 #endif
 		}
@@ -1099,7 +1111,7 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 		match = false;
 
 		for (j = 0; j < id_size; j++) {
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 			if (* (main_val + j) != get_project()) {
 				dev_msg("board[%d]:main_val[%d] is %d\n", i, j, * (main_val + j));
 				continue;
@@ -1112,7 +1124,7 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 					dev_msg("board[%d]:rf_val is null, matched\n", i);
 					match = true;
 				} else {
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 					if (* (rf_val + j) == get_Modem_Version()) {
 						match = true;
 					} else {
@@ -1124,7 +1136,7 @@ reinit_aboard_id(struct device *dev, struct manufacture_info *info)
 #endif
 				}
 
-#if IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
+#if IS_ENABLED(CONFIG_OPLUS_PROJECT) || IS_ENABLED(CONFIG_OPLUS_FEATURE_OPROJECT)
 				if (match && region_val) {
 					dev_msg("board[%d]:region is %d\n", i, get_Operator_Version());
 					if (* (region_val + j) != get_Operator_Version()) {
@@ -1247,7 +1259,7 @@ static uint32_t get_mr_value(unsigned int mr_index) {
 			pr_err("Unknown mr_index %d\n", mr_index);
 		}
 	} else {
-		pr_err("Error in get_mr_value(), device_info.ddr_info is NULL!\n");
+		pr_debug("device_info.ddr_info not provided by bootloader\n");
 	}
 #endif /* (defined(CONFIG_MTK_PLATFORM) || defined(CONFIG_OPLUS_DEVICE_INFO_MTK_PLATFORM)) */
 
@@ -1508,9 +1520,29 @@ static int __attribute__((__unused__)) init_ddr_vendor_size(struct device_info *
 	sprintf(ddr_manufacture, "%d", mr5_value);
 
 	ddr_size_int = get_mr_value(DDR_SIZE_CASE);
+	if (!ddr_size_int) {
+		struct sysinfo si;
+		unsigned long total_mb;
+
+		si_meminfo(&si);
+		total_mb = (si.totalram * (si.mem_unit ? si.mem_unit : PAGE_SIZE)) >> 20;
+		if (total_mb > 12288)
+			ddr_size_int = 16;
+		else if (total_mb > 8192)
+			ddr_size_int = 12;
+		else if (total_mb > 6144)
+			ddr_size_int = 8;
+		else if (total_mb > 4096)
+			ddr_size_int = 6;
+		else if (total_mb > 2048)
+			ddr_size_int = 4;
+		else
+			ddr_size_int = (uint32_t)((total_mb + 512) / 1024);
+	}
 	sprintf(ddr_size, "%d", ddr_size_int);
 
-	get_process_name(process_name);
+	if (get_process_name(process_name) < 0)
+		strscpy(process_name, "LPDDR4X", sizeof(process_name));
 
 	if (strcmp(ddr_manufacture, "1") == 0) {
 			memset(ddr_manufacture, 0, sizeof(ddr_manufacture));
@@ -1526,7 +1558,7 @@ static int __attribute__((__unused__)) init_ddr_vendor_size(struct device_info *
 			strcpy(ddr_manufacture, "Micron");
 		} else {
 			memset(ddr_manufacture, 0, sizeof(ddr_manufacture));
-			strcpy(ddr_manufacture, "Unknown|");
+			strcpy(ddr_manufacture, "Unknown");
 		}
 
 	info->manufacture = (char *) kzalloc(32, GFP_KERNEL);
@@ -1535,19 +1567,35 @@ static int __attribute__((__unused__)) init_ddr_vendor_size(struct device_info *
 		return -ENOMEM;
 	}
 
-	sprintf(ddr_manufacture, "%s|%s|%sG", ddr_manufacture, process_name, ddr_size);
-	memcpy(info->manufacture, ddr_manufacture, strlen(ddr_manufacture) > 31?31:strlen(ddr_manufacture));
-	pr_err("device_info.vendor_size= %s\n", ddr_manufacture);
+	snprintf(ddr_manufacture, sizeof(ddr_manufacture), "%s|%s|%sG",
+		 ddr_manufacture, process_name, ddr_size);
+	strscpy(info->manufacture, ddr_manufacture, 32);
+	pr_info("device_info.vendor_size=%s\n", ddr_manufacture);
 
 
 	return register_devinfo("ddr", info);
 }
 #endif
 
+static void register_sapphire_basic_devinfo(struct device_info *dev_info)
+{
+	char hwname[32];
+
+	if (!oplus_bootarg_get_value("androidboot.hwname", hwname, sizeof(hwname)) ||
+	    !hwname[0])
+		strscpy(hwname, "sapphire", sizeof(hwname));
+
+	register_device_proc("device", hwname, "Xiaomi");
+	register_device_proc("platform", "SM6225", "Qualcomm");
+}
+
 static int
 devinfo_probe(struct platform_device *pdev)
 {
 	struct device_info *dev_info;
+
+	if (g_dev_info)
+		return 0;
 
 	dev_info = kzalloc(sizeof(struct device_info), GFP_KERNEL);
 	if (!dev_info) {
@@ -1580,6 +1628,7 @@ devinfo_probe(struct platform_device *pdev)
 	/*register oplus special node*/
 	init_ddr_vendor_size(dev_info);
 #endif
+	register_sapphire_basic_devinfo(dev_info);
 	return 0;
 }
 
@@ -1609,13 +1658,37 @@ static struct platform_driver devinfo_platform_driver = {
 static int __init
 device_info_init(void)
 {
-	g_parent = proc_mkdir("devinfo", NULL);
+	int ret;
 
+	g_parent = proc_mkdir("devinfo", NULL);
 	if (!g_parent) {
 		return -ENODEV;
 	}
 
-	return platform_driver_register(&devinfo_platform_driver);
+	ret = platform_driver_register(&devinfo_platform_driver);
+
+	/*
+	 * Xiaomi sapphire DT has no "oplus-devinfo" node, so devinfo_probe()
+	 * never runs. Populate /proc/devinfo via a safe fallback so ColorOS
+	 * and userspace readers never see an empty directory or NULL g_dev_info.
+	 */
+	if (!g_dev_info) {
+		struct device_info *fb = kzalloc(sizeof(*fb), GFP_KERNEL);
+
+		if (fb) {
+			INIT_LIST_HEAD(&fb->dev_list);
+			g_dev_info = fb;
+			init_aboard_info(fb);
+#if !(defined(CONFIG_MTK_PLATFORM) || defined(CONFIG_OPLUS_DEVICE_INFO_MTK_PLATFORM))
+			init_ddr_type(fb);
+			init_ddr_vendor_size(fb);
+#endif
+			register_sapphire_basic_devinfo(fb);
+			pr_info("devinfo: initialized fallback entries (no DT node)\n");
+		}
+	}
+
+	return ret;
 }
 
 device_initcall(device_info_init);
