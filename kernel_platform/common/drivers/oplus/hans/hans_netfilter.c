@@ -21,6 +21,7 @@
 #include <net/ipv6.h>
 #include <net/tcp.h>
 #include <linux/jiffies.h>
+#include <linux/atomic.h>
 #include <linux/hashtable.h>
 #include <linux/types.h>
 #include <linux/slab.h>
@@ -44,6 +45,7 @@ struct p_uid_info {
 };
 
 spinlock_t map_lock; /* two maps use the same spinlock */
+static atomic_t g_hans_uid_cnt = ATOMIC_INIT(0);
 
 /*
  * persistent == 0 add a monitored uid, it will be removed on receiving a packet
@@ -74,6 +76,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 		p_info->uid = target_uid;
 		p_info->last_arrival_time = 0UL;
 		hash_add(p_uid_map, &p_info->hnode, target_uid);
+		atomic_inc(&g_hans_uid_cnt);
 		spin_unlock_irqrestore(&map_lock, flags);
 		pr_debug("hans uid %d added to p_uid_map\n", target_uid);
 		return 0;
@@ -81,6 +84,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 		hash_for_each_possible(p_uid_map, p_info, hnode, target_uid) {
 			if(p_info->uid == target_uid) {
 				hash_del(&p_info->hnode);
+				atomic_dec(&g_hans_uid_cnt);
 				kfree(p_info);
 				spin_unlock_irqrestore(&map_lock, flags);
 				pr_debug("hans uid %d removed from p_uid_map\n", target_uid);
@@ -123,6 +127,7 @@ static int hans_add_uid_hash(uid_t target_uid, int persistent) {
 	}
 	info->uid = target_uid;
 	hash_add(uid_map, &info->hnode, target_uid);
+	atomic_inc(&g_hans_uid_cnt);
 	spin_unlock_irqrestore(&map_lock, flags);
 	pr_debug("hans uid %d added to uid_map\n", target_uid);
 	return 0;
@@ -198,6 +203,7 @@ static bool hans_find_remove_monitored_uid_hash(uid_t target_uid)
 	hash_for_each_possible(uid_map, info, hnode, target_uid) {
 		if(info->uid == target_uid) {
 			hash_del(&info->hnode);
+			atomic_dec(&g_hans_uid_cnt);
 			kfree(info);
 			found = true;
 			break;
@@ -233,6 +239,7 @@ static void hans_remove_all_monitored_uid_hash(void)
 
 	hash_init(uid_map);
 	hash_init(p_uid_map);
+	atomic_set(&g_hans_uid_cnt, 0);
 
 	spin_unlock_irqrestore(&map_lock, flags);
 }
@@ -277,6 +284,11 @@ static unsigned int hans_nf_ipv4v6_in(void *priv,
 	bool found = false;
 	uint hook;
 	struct net_device *dev = NULL;
+
+	/* Fast path: skip IP/TCP parsing and spinlocks when no UIDs are tracked. */
+	if (likely(!atomic_read(&g_hans_uid_cnt))) {
+		return NF_ACCEPT;
+	}
 
 	/* skb protection code */
 	if (!skb || !skb->len || !state) {

@@ -15,6 +15,8 @@
 #include <linux/uaccess.h>
 #include <linux/slab.h>
 #include <linux/hashtable.h>
+#include <linux/jump_label.h>
+#include <linux/rcupdate.h>
 #include <linux/spinlock.h>
 #include <linux/cpufreq.h>
 #include <linux/sched.h>
@@ -31,18 +33,21 @@ struct sa_task_entry {
 	bool ux;
 	unsigned long im_flag;
 	struct hlist_node hnode;
+	struct rcu_head rcu;
 };
 
 static DEFINE_HASHTABLE(sa_task_ht, SA_HASH_BITS);
 static DEFINE_SPINLOCK(sa_task_lock);
-static atomic_t sa_task_cnt = ATOMIC_INIT(0);
+static unsigned int sa_task_cnt;
+static DEFINE_STATIC_KEY_FALSE(sa_has_custom_tasks);
 
 static uid_t fg_uids[SA_MAX_FG_UIDS];
 static unsigned int fg_uid_cnt;
 static DEFINE_SPINLOCK(fg_uid_lock);
 
 static int g_sa_enabled = 1;
-static unsigned int g_ux_min_uclamp = 128; /* Gentle EAS-friendly boost (0..1024) */
+static unsigned int g_ux_min_uclamp = 160; /* 120 Hz UI/RenderThread floor (0..1024) */
+static unsigned int g_ux_sf_uclamp = 256;  /* 120 Hz compositor floor (SF/composer/RenderEngine) */
 static struct cpumask sa_little_mask;
 static struct cpumask sa_big_mask;
 
@@ -116,65 +121,99 @@ static struct sa_task_entry *sa_find_locked(pid_t pid)
 	return NULL;
 }
 
-static bool sa_comm_is_ux_default(const struct task_struct *task)
+static inline struct sa_task_entry *sa_find_rcu(pid_t pid)
 {
-	if (!task)
+	struct sa_task_entry *e;
+
+	hash_for_each_possible_rcu(sa_task_ht, e, hnode, pid) {
+		if (e->pid == pid)
+			return e;
+	}
+	return NULL;
+}
+
+static inline bool sa_comm_is_compositor(const struct task_struct *task)
+{
+	const char *c = task->comm;
+
+	switch (c[0]) {
+	case 's':
+		return !strncmp(c, "surfaceflinger", 14);
+	case 'c':
+		return !strncmp(c, "composer", 8);
+	case 'R':
+		return !strncmp(c, "RenderEngine", 12);
+	default:
 		return false;
-	if (unlikely(!strncmp(task->comm, "surfaceflinger", 14) ||
-		     !strncmp(task->comm, "RenderThread", 12) ||
-		     !strncmp(task->comm, "hwuiTask", 8) ||
-		     !strncmp(task->comm, "composer", 8)))
-		return true;
-	return false;
+	}
+}
+
+static inline bool sa_comm_is_ux_default(const struct task_struct *task)
+{
+	const char *c = task->comm;
+
+	switch (c[0]) {
+	case 's':
+		return !strncmp(c, "surfaceflinger", 14);
+	case 'R':
+		return !strncmp(c, "RenderThread", 12) ||
+		       !strncmp(c, "RenderEngine", 12);
+	case 'h':
+		return !strncmp(c, "hwuiTask", 8);
+	case 'c':
+		return !strncmp(c, "composer", 8);
+	default:
+		return false;
+	}
 }
 
 bool test_task_ux(struct task_struct *task)
 {
-	unsigned long flags;
 	struct sa_task_entry *e;
 	bool ux = false;
 
-	if (unlikely(!g_sa_enabled || !task))
+	if (unlikely(!READ_ONCE(g_sa_enabled) || !task))
 		return false;
 
 	if (sa_comm_is_ux_default(task))
 		return true;
 
-	/* Fast path: avoid scheduler hot-path spinlock when no custom tasks exist. */
-	if (likely(!atomic_read(&sa_task_cnt)))
+	/* Zero-overhead fast path when no custom UX/IM tasks are registered. */
+	if (likely(!static_branch_unlikely(&sa_has_custom_tasks)))
 		return false;
 
-	spin_lock_irqsave(&sa_task_lock, flags);
-	e = sa_find_locked(task->pid);
+	rcu_read_lock();
+	e = sa_find_rcu(task->pid);
 	if (e)
-		ux = e->ux;
-	spin_unlock_irqrestore(&sa_task_lock, flags);
+		ux = READ_ONCE(e->ux);
+	rcu_read_unlock();
 	return ux;
 }
 EXPORT_SYMBOL_GPL(test_task_ux);
 
 unsigned long oplus_get_im_flag(struct task_struct *task)
 {
-	unsigned long flags;
 	unsigned long im = 0;
 	struct sa_task_entry *e;
 
-	if (!task)
+	if (unlikely(!task))
 		return 0;
 
-	if (!strncmp(task->comm, "surfaceflinger", 14))
-		im |= BIT(IM_FLAG_SURFACEFLINGER);
-	else if (!strncmp(task->comm, "system_server", 13))
-		im |= BIT(IM_FLAG_SYSTEMSERVER_PID);
+	if (task->comm[0] == 's') {
+		if (!strncmp(task->comm, "surfaceflinger", 14))
+			im |= BIT(IM_FLAG_SURFACEFLINGER);
+		else if (!strncmp(task->comm, "system_server", 13))
+			im |= BIT(IM_FLAG_SYSTEMSERVER_PID);
+	}
 
-	if (likely(!atomic_read(&sa_task_cnt)))
+	if (likely(!static_branch_unlikely(&sa_has_custom_tasks)))
 		return im;
 
-	spin_lock_irqsave(&sa_task_lock, flags);
-	e = sa_find_locked(task->pid);
+	rcu_read_lock();
+	e = sa_find_rcu(task->pid);
 	if (e)
-		im |= e->im_flag;
-	spin_unlock_irqrestore(&sa_task_lock, flags);
+		im |= READ_ONCE(e->im_flag);
+	rcu_read_unlock();
 	return im;
 }
 EXPORT_SYMBOL_GPL(oplus_get_im_flag);
@@ -183,6 +222,7 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 {
 	unsigned long flags;
 	struct sa_task_entry *e;
+	bool inc_key = false, dec_key = false;
 
 	if (!task || bit < 0 || bit >= BITS_PER_LONG)
 		return;
@@ -193,8 +233,9 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 		e = kzalloc(sizeof(*e), GFP_ATOMIC);
 		if (e) {
 			e->pid = task->pid;
-			hash_add(sa_task_ht, &e->hnode, e->pid);
-			atomic_inc(&sa_task_cnt);
+			hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
+			if (++sa_task_cnt == 1)
+				inc_key = true;
 		}
 	}
 	if (e) {
@@ -203,12 +244,18 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 		else
 			clear_bit(bit, &e->im_flag);
 		if (!e->ux && !e->im_flag) {
-			hash_del(&e->hnode);
-			atomic_dec(&sa_task_cnt);
-			kfree(e);
+			hash_del_rcu(&e->hnode);
+			if (--sa_task_cnt == 0)
+				dec_key = true;
+			kfree_rcu(e, rcu);
 		}
 	}
 	spin_unlock_irqrestore(&sa_task_lock, flags);
+
+	if (inc_key)
+		static_branch_enable(&sa_has_custom_tasks);
+	else if (dec_key)
+		static_branch_disable(&sa_has_custom_tasks);
 }
 EXPORT_SYMBOL_GPL(oplus_set_im_flag);
 
@@ -216,6 +263,7 @@ void oplus_set_task_ux(struct task_struct *task, bool is_ux)
 {
 	unsigned long flags;
 	struct sa_task_entry *e;
+	bool inc_key = false, dec_key = false;
 
 	if (!task)
 		return;
@@ -226,30 +274,41 @@ void oplus_set_task_ux(struct task_struct *task, bool is_ux)
 		e = kzalloc(sizeof(*e), GFP_ATOMIC);
 		if (e) {
 			e->pid = task->pid;
-			hash_add(sa_task_ht, &e->hnode, e->pid);
-			atomic_inc(&sa_task_cnt);
+			hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
+			if (++sa_task_cnt == 1)
+				inc_key = true;
 		}
 	}
 	if (e) {
-		e->ux = is_ux;
+		WRITE_ONCE(e->ux, is_ux);
 		if (!e->ux && !e->im_flag) {
-			hash_del(&e->hnode);
-			atomic_dec(&sa_task_cnt);
-			kfree(e);
+			hash_del_rcu(&e->hnode);
+			if (--sa_task_cnt == 0)
+				dec_key = true;
+			kfree_rcu(e, rcu);
 		}
 	}
 	spin_unlock_irqrestore(&sa_task_lock, flags);
+
+	if (inc_key)
+		static_branch_enable(&sa_has_custom_tasks);
+	else if (dec_key)
+		static_branch_disable(&sa_has_custom_tasks);
 }
 EXPORT_SYMBOL_GPL(oplus_set_task_ux);
 
 bool is_fg(uid_t uid)
 {
 	unsigned long flags;
-	unsigned int i;
+	unsigned int i, cnt;
 	bool found = false;
 
+	if (likely(!READ_ONCE(fg_uid_cnt)))
+		return false;
+
 	spin_lock_irqsave(&fg_uid_lock, flags);
-	for (i = 0; i < fg_uid_cnt; i++) {
+	cnt = fg_uid_cnt;
+	for (i = 0; i < cnt; i++) {
 		if (fg_uids[i] == uid) {
 			found = true;
 			break;
@@ -273,16 +332,23 @@ static void sa_uclamp_eff_get(void *data, struct task_struct *p,
 			      struct uclamp_se *uclamp_max,
 			      struct uclamp_se *uclamp_eff, int *ret)
 {
-	unsigned int val;
+	unsigned int target, val;
 
-	if (!g_sa_enabled || !p || !uclamp_max || !uclamp_eff || !ret)
+	if (likely(clamp_id != UCLAMP_MIN))
 		return;
-	if (clamp_id != UCLAMP_MIN || !g_ux_min_uclamp)
-		return;
-	if (!test_task_ux(p))
+	if (unlikely(!READ_ONCE(g_sa_enabled) || !p || !uclamp_max || !uclamp_eff || !ret))
 		return;
 
-	val = min_t(unsigned int, g_ux_min_uclamp, uclamp_max->value);
+	target = READ_ONCE(g_ux_min_uclamp);
+	if (sa_comm_is_compositor(p))
+		target = max_t(unsigned int, target, READ_ONCE(g_ux_sf_uclamp));
+	else if (!test_task_ux(p))
+		return;
+
+	if (unlikely(!target))
+		return;
+
+	val = min_t(unsigned int, target, uclamp_max->value);
 	/* uc_eff is uninitialized on the caller's stack in kernel/sched/core.c:1778! */
 	if (p->uclamp_req[UCLAMP_MIN].value >= val)
 		return;
@@ -464,13 +530,44 @@ static const struct proc_ops sa_ux_task_fops = {
 	.proc_release	= single_release,
 };
 
+static int sa_sf_uclamp_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "%u\n", READ_ONCE(g_ux_sf_uclamp));
+	return 0;
+}
+
+static int sa_sf_uclamp_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_sf_uclamp_show, NULL);
+}
+
+static ssize_t sa_sf_uclamp_write(struct file *file, const char __user *buf,
+				  size_t count, loff_t *ppos)
+{
+	unsigned int val;
+
+	if (kstrtouint_from_user(buf, count, 10, &val) || val > SCHED_CAPACITY_SCALE)
+		return -EINVAL;
+	WRITE_ONCE(g_ux_sf_uclamp, val);
+	return count;
+}
+
+static const struct proc_ops sa_sf_uclamp_fops = {
+	.proc_open	= sa_sf_uclamp_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_sf_uclamp_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
 static int sa_debug_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, "enabled=%d ux_min_uclamp=%u little=%*pbl big=%*pbl fg_cnt=%u\n",
-		   g_sa_enabled, g_ux_min_uclamp,
+	seq_printf(m, "enabled=%d ux_min_uclamp=%u sf_uclamp=%u little=%*pbl big=%*pbl fg_cnt=%u\n",
+		   READ_ONCE(g_sa_enabled), READ_ONCE(g_ux_min_uclamp),
+		   READ_ONCE(g_ux_sf_uclamp),
 		   cpumask_pr_args(&sa_little_mask),
 		   cpumask_pr_args(&sa_big_mask),
-		   fg_uid_cnt);
+		   READ_ONCE(fg_uid_cnt));
 	return 0;
 }
 
@@ -498,6 +595,7 @@ static int __init oplus_sched_assist_init(void)
 	if (sa_dir) {
 		proc_create("sched_assist_enabled", 0664, sa_dir, &sa_enabled_fops);
 		proc_create("ux_min_uclamp", 0664, sa_dir, &sa_uclamp_fops);
+		proc_create("ux_sf_uclamp", 0664, sa_dir, &sa_sf_uclamp_fops);
 		proc_create("fg_uid", 0664, sa_dir, &sa_fg_uid_fops);
 		proc_create("ux_task", 0664, sa_dir, &sa_ux_task_fops);
 		proc_create("debug_info", 0444, sa_dir, &sa_debug_fops);

@@ -51,15 +51,9 @@ static struct proc_dir_entry *ux_page_pool_entry;
 static bool enable = true;
 module_param(enable, bool, 0644);
 
-static int order_to_index(unsigned int order)
+static inline int order_to_index(unsigned int order)
 {
-	int i;
-
-	for (i = 0; i < NUM_ORDERS; i++) {
-		if (order == orders[i])
-			return i;
-	}
-	return -1;
+	return (order < NUM_ORDERS) ? (int)order : -1;
 }
 
 static void page_pool_wakeup_process(void)
@@ -224,7 +218,8 @@ static void get_page_from_uxmempool(void *data, gfp_t gfp_mask, int order,
 	struct page *page = NULL;
 	int i;
 
-	if (in_interrupt() ||
+	if (likely((unsigned int)order >= NUM_ORDERS) ||
+	    in_interrupt() ||
 	    (gfp_mask & (__GFP_DMA32 | __GFP_DMA | __GFP_HIGHMEM | __GFP_COMP | __GFP_ACCOUNT)))
 		return;
 	if (!current_is_key_task())

@@ -245,7 +245,7 @@ static unsigned int ovnet_dev_ingress_hook(void *priv, struct sk_buff *skb, cons
 	struct ovnet_dev_private *private = NULL;
 
 	logi("cell_dev_ingress_hook enter!");
-	if (!s_enable) {
+	if (unlikely(!READ_ONCE(s_enable) || !READ_ONCE(s_used_count))) {
 		return NF_ACCEPT;
 	}
 

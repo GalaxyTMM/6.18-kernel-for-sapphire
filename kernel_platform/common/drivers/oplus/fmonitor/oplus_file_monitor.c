@@ -234,7 +234,7 @@ static void cb_f2fs_unlink_enter(void *ignore, struct inode *dir,
 	struct inode *inode;
 	char *path, pathbuf[MAX_TRACE_PATHBUF_LEN];
 
-	if (g_unlink_switch == 0 || !dentry) {
+	if (likely(!READ_ONCE(g_unlink_switch)) || !dentry) {
 		return;
 	}
 	inode = d_inode(dentry);

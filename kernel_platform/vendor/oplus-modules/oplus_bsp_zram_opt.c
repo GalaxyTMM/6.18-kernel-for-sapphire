@@ -22,39 +22,39 @@
 #define PARA_BUF_LEN	256
 #define REAPER_SZ	(SZ_1M * 32 / PAGE_SIZE)
 
-static int g_direct_swappiness = 60;
+static int g_direct_swappiness = 40;
 static int g_swappiness = 100;
 static int g_hybridswapd_swappiness = 120;
+static unsigned long g_balance_thresh_pages;
 static unsigned long g_allocstall_ux;
 static struct proc_dir_entry *para_entry;
 
 static void zo_set_swappiness(void *data, int *swappiness)
 {
 	if (current_is_kswapd())
-		*swappiness = g_swappiness;
+		*swappiness = READ_ONCE(g_swappiness);
 	else
-		*swappiness = g_direct_swappiness;
+		*swappiness = READ_ONCE(g_direct_swappiness);
 }
 
 static void balance_reclaim(void *unused, bool *balance_anon_file_reclaim)
 {
-	struct sysinfo si;
-	unsigned long free_pages;
-	unsigned long thresh;
+	unsigned long free_pages = global_zone_page_state(NR_FREE_PAGES);
 
-	si_meminfo(&si);
-	free_pages = global_zone_page_state(NR_FREE_PAGES);
-	thresh = si.totalram / 12; /* ~8% free RAM threshold for 5.5 GiB SM6225 */
-
-	*balance_anon_file_reclaim = (free_pages >= thresh);
+	*balance_anon_file_reclaim = (free_pages >= READ_ONCE(g_balance_thresh_pages));
 }
 
 static void zo_killed_process_handler(void *unused, struct task_struct *killer,
 				      struct task_struct *killee, bool *reap)
 {
 	unsigned long pages = 0;
+	char c;
 
-	if (!killer || !killee)
+	if (unlikely(!killer || !killee))
+		return;
+
+	c = killer->comm[0];
+	if (likely(c != 'l' && c != 'a' && c != 'P'))
 		return;
 
 	if (!strcmp(killer->comm, "lmkd") ||
@@ -148,7 +148,11 @@ static const struct proc_ops proc_swappiness_para_ops = {
 
 static int __init zram_opt_init(void)
 {
+	struct sysinfo si;
 	int ret;
+
+	si_meminfo(&si);
+	g_balance_thresh_pages = max_t(unsigned long, si.totalram / 12, 1UL);
 
 	para_entry = proc_create("oplus_mem/swappiness_para", 0666, NULL,
 				 &proc_swappiness_para_ops);
