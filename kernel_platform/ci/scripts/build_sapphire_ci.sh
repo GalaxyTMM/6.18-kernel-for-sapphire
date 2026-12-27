@@ -83,7 +83,7 @@ $K M=$I IPA_ROOT=$I modules KERNEL_SRC=$COMMON KERNEL_ROOT=$COMMON CONFIG_ARCH_K
   NOSTDINC_FLAGS="-nostdinc -I$I/include -I$I/include/uapi -I$SOC/include -I$SOC/include/uapi $EI" \
   KCFLAGS="-Wno-error -include $ASSETS/tp-autoconf.h $TP_UFLAGS -DCONFIG_ARCH_KHAJE=1"
 
-step "oplus-modules (Stage 2: sched_assist, zram_opt, dynamic_readahead, uxmem_opt, horae_shell_temp)"
+step "oplus-modules (Stage 2: sched_assist, frame_boost, zram_opt, dynamic_readahead, uxmem_opt, horae_shell_temp)"
 OM=$V/oplus-modules
 $K M=$OM modules \
   KCFLAGS="-Werror=incompatible-function-pointer-types"
@@ -104,7 +104,7 @@ AS=$W/assets; cp -a "$ASSETS" "$AS"
 for l in "$AS/stage1_modules.load" "$AS/stage1_modules.load.recovery"; do
   grep -vxE "onewire_gpio.ko|batt-ds28e16.ko" "$l" > "$l.t"; mv "$l.t" "$l"
 done
-for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
+for om in oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
   grep -qxF "$om" "$AS/stage1_modules.load" || echo "$om" >> "$AS/stage1_modules.load"
 done
 rm -rf "$AS/vendor_dlkm_etc"; cp -a "$SAPP/vendor_dlkm_etc" "$AS/vendor_dlkm_etc"
@@ -130,10 +130,10 @@ OUTD=$WS_ROOT/out-release; mkdir -p "$OUTD"
 # Also export standalone Oplus .ko bundle for inspection/manual vendor_boot patching
 OM_BUNDLE="$OUTD/oplus-stage2-modules.tar.gz"
 OM_TMP="$W/oplus_bundle"; rm -rf "$OM_TMP"; mkdir -p "$OM_TMP"
-for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
+for om in oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
   [ -f "$PAYLOAD/$om" ] && cp -f "$PAYLOAD/$om" "$OM_TMP/"
 done
-printf '%s\n' oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko > "$OM_TMP/modules.load"
+printf '%s\n' oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko > "$OM_TMP/modules.load"
 tar -czf "$OM_BUNDLE" -C "$OM_TMP" .
 ZIP="FirstKernel-${KREL%%-*}-${VL}-sapphire-$(date -u +%Y%m%d).zip"
 rm -f "$OUTD/$ZIP"; (cd "$AK" && zip -qr9 "$OUTD/$ZIP" . -x '*.git*')

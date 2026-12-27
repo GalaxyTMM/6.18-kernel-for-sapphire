@@ -48,6 +48,9 @@ static DEFINE_SPINLOCK(fg_uid_lock);
 static int g_sa_enabled = 1;
 static unsigned int g_ux_min_uclamp = 160; /* 120 Hz UI/RenderThread floor (0..1024) */
 static unsigned int g_ux_sf_uclamp = 256;  /* 120 Hz compositor floor (SF/composer/RenderEngine) */
+static unsigned int g_sa_scene;
+static oplus_fbg_uclamp_cb_t g_fbg_uclamp_cb;
+static oplus_sa_scene_cb_t g_sa_scene_cb;
 static struct cpumask sa_little_mask;
 static struct cpumask sa_big_mask;
 
@@ -109,6 +112,30 @@ const struct cpumask *oplus_sched_get_little_mask(void)
 	return &sa_little_mask;
 }
 EXPORT_SYMBOL_GPL(oplus_sched_get_little_mask);
+
+void oplus_sched_register_fbg_cb(oplus_fbg_uclamp_cb_t cb)
+{
+	WRITE_ONCE(g_fbg_uclamp_cb, cb);
+}
+EXPORT_SYMBOL_GPL(oplus_sched_register_fbg_cb);
+
+void oplus_sched_register_scene_cb(oplus_sa_scene_cb_t cb)
+{
+	WRITE_ONCE(g_sa_scene_cb, cb);
+}
+EXPORT_SYMBOL_GPL(oplus_sched_register_scene_cb);
+
+unsigned int oplus_sched_get_scene(void)
+{
+	return READ_ONCE(g_sa_scene);
+}
+EXPORT_SYMBOL_GPL(oplus_sched_get_scene);
+
+struct proc_dir_entry *oplus_sched_get_root_dir(void)
+{
+	return sa_sched_root;
+}
+EXPORT_SYMBOL_GPL(oplus_sched_get_root_dir);
 
 static struct sa_task_entry *sa_find_locked(pid_t pid)
 {
@@ -332,19 +359,26 @@ static void sa_uclamp_eff_get(void *data, struct task_struct *p,
 			      struct uclamp_se *uclamp_max,
 			      struct uclamp_se *uclamp_eff, int *ret)
 {
-	unsigned int target, val;
+	oplus_fbg_uclamp_cb_t fbg_cb;
+	unsigned int target = 0, fbg_min = 0, val;
 
 	if (likely(clamp_id != UCLAMP_MIN))
 		return;
 	if (unlikely(!READ_ONCE(g_sa_enabled) || !p || !uclamp_max || !uclamp_eff || !ret))
 		return;
 
-	target = READ_ONCE(g_ux_min_uclamp);
 	if (sa_comm_is_compositor(p))
-		target = max_t(unsigned int, target, READ_ONCE(g_ux_sf_uclamp));
-	else if (!test_task_ux(p))
-		return;
+		target = max_t(unsigned int, READ_ONCE(g_ux_min_uclamp),
+			       READ_ONCE(g_ux_sf_uclamp));
+	else if (test_task_ux(p))
+		target = READ_ONCE(g_ux_min_uclamp);
 
+	fbg_cb = READ_ONCE(g_fbg_uclamp_cb);
+	if (fbg_cb)
+		fbg_min = fbg_cb(p);
+
+	if (fbg_min > target)
+		target = fbg_min;
 	if (unlikely(!target))
 		return;
 
@@ -560,11 +594,45 @@ static const struct proc_ops sa_sf_uclamp_fops = {
 	.proc_release	= single_release,
 };
 
+static int sa_scene_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "%u\n", READ_ONCE(g_sa_scene));
+	return 0;
+}
+
+static int sa_scene_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_scene_show, NULL);
+}
+
+static ssize_t sa_scene_write(struct file *file, const char __user *buf,
+			      size_t count, loff_t *ppos)
+{
+	unsigned int val;
+	oplus_sa_scene_cb_t cb;
+
+	if (kstrtouint_from_user(buf, count, 0, &val))
+		return -EINVAL;
+	WRITE_ONCE(g_sa_scene, val);
+	cb = READ_ONCE(g_sa_scene_cb);
+	if (cb)
+		cb(val);
+	return count;
+}
+
+static const struct proc_ops sa_scene_fops = {
+	.proc_open	= sa_scene_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_scene_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
 static int sa_debug_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, "enabled=%d ux_min_uclamp=%u sf_uclamp=%u little=%*pbl big=%*pbl fg_cnt=%u\n",
-		   READ_ONCE(g_sa_enabled), READ_ONCE(g_ux_min_uclamp),
-		   READ_ONCE(g_ux_sf_uclamp),
+	seq_printf(m, "enabled=%d scene=%#x ux_min_uclamp=%u sf_uclamp=%u little=%*pbl big=%*pbl fg_cnt=%u\n",
+		   READ_ONCE(g_sa_enabled), READ_ONCE(g_sa_scene),
+		   READ_ONCE(g_ux_min_uclamp), READ_ONCE(g_ux_sf_uclamp),
 		   cpumask_pr_args(&sa_little_mask),
 		   cpumask_pr_args(&sa_big_mask),
 		   READ_ONCE(fg_uid_cnt));
@@ -594,6 +662,7 @@ static int __init oplus_sched_assist_init(void)
 		sa_dir = proc_mkdir("sched_assist", sa_sched_root);
 	if (sa_dir) {
 		proc_create("sched_assist_enabled", 0664, sa_dir, &sa_enabled_fops);
+		proc_create("sched_assist_scene", 0664, sa_dir, &sa_scene_fops);
 		proc_create("ux_min_uclamp", 0664, sa_dir, &sa_uclamp_fops);
 		proc_create("ux_sf_uclamp", 0664, sa_dir, &sa_sf_uclamp_fops);
 		proc_create("fg_uid", 0664, sa_dir, &sa_fg_uid_fops);

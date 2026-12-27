@@ -17,6 +17,11 @@
 /* Matches Android cgroup top-app check safely without hardcoding internal IDs */
 #define SA_CGROUP_TOP_APP		2
 
+typedef unsigned int (*oplus_fbg_uclamp_cb_t)(struct task_struct *task);
+typedef void (*oplus_sa_scene_cb_t)(unsigned int scene);
+
+struct proc_dir_entry;
+
 bool test_task_ux(struct task_struct *task);
 unsigned long oplus_get_im_flag(struct task_struct *task);
 void oplus_set_im_flag(struct task_struct *task, int bit, bool set);
@@ -24,5 +29,9 @@ void oplus_set_task_ux(struct task_struct *task, bool is_ux);
 bool is_fg(uid_t uid);
 const struct cpumask *oplus_sched_get_big_mask(void);
 const struct cpumask *oplus_sched_get_little_mask(void);
+void oplus_sched_register_fbg_cb(oplus_fbg_uclamp_cb_t cb);
+void oplus_sched_register_scene_cb(oplus_sa_scene_cb_t cb);
+unsigned int oplus_sched_get_scene(void);
+struct proc_dir_entry *oplus_sched_get_root_dir(void);
 
 #endif /* _OPLUS_SA_COMMON_H_ */

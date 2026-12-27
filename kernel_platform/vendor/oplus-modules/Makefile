@@ -5,6 +5,7 @@ ccflags-y += -I$(src) -Wno-missing-prototypes -Wno-missing-declarations \
 	-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable
 
 obj-m += oplus_bsp_sched_assist.o
+obj-m += oplus_bsp_frame_boost.o
 obj-m += oplus_bsp_zram_opt.o
 obj-m += oplus_bsp_dynamic_readahead.o
 obj-m += oplus_bsp_uxmem_opt.o
