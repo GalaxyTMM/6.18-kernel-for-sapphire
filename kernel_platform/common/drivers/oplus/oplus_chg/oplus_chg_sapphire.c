@@ -3,7 +3,7 @@
  * Hardware-safe Oplus 33W SuperVOOC bridge for Xiaomi Redmi Note 13 4G (sapphire).
  *
  * Bridges native sapphire power_supply nodes (battery, usb, sc-cp-standalone,
- * batt_verify) to /sys/class/oplus_chg/{battery,usb}/* expected by ColorOS 17
+ * batt_verify) to /sys/class/oplus_chg/{battery,usb}/ expected by ColorOS 17
  * SystemUI, Settings, and horae. Does NOT replace or bypass native smb5,
  * qcom_qpnp_qg, sc8541 charge pump, PD PPS, OVP, OCP, or OTP hardware controls.
  *

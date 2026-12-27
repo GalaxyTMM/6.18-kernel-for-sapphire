@@ -62,7 +62,7 @@ static DEFINE_SPINLOCK(fbg_topo_lock);
 static atomic_t fbg_sa_owns_uclamp = ATOMIC_INIT(0);
 static atomic_t fbg_cur_scene = ATOMIC_INIT(0);
 
-/* /proc/sys/fbg/* tunables (Linux 6.18 int bounds for proc_dointvec_minmax) */
+/* /proc/sys/fbg/ tunables (Linux 6.18 int bounds for proc_dointvec_minmax) */
 static int sysctl_fbg_enabled = 1;
 static int sysctl_fbg_debug;
 static int sysctl_slide_boost_enabled;
