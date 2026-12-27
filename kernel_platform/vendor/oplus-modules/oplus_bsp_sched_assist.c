@@ -131,12 +131,6 @@ unsigned int oplus_sched_get_scene(void)
 }
 EXPORT_SYMBOL_GPL(oplus_sched_get_scene);
 
-struct proc_dir_entry *oplus_sched_get_root_dir(void)
-{
-	return sa_sched_root;
-}
-EXPORT_SYMBOL_GPL(oplus_sched_get_root_dir);
-
 static struct sa_task_entry *sa_find_locked(pid_t pid)
 {
 	struct sa_task_entry *e;
@@ -330,6 +324,9 @@ bool is_fg(uid_t uid)
 	unsigned int i, cnt;
 	bool found = false;
 
+	if (oplus_is_fg_uid(uid))
+		return true;
+
 	if (likely(!READ_ONCE(fg_uid_cnt)))
 		return false;
 
@@ -373,9 +370,10 @@ static void sa_uclamp_eff_get(void *data, struct task_struct *p,
 	else if (test_task_ux(p))
 		target = READ_ONCE(g_ux_min_uclamp);
 
+	fbg_min = fbg_get_boost_uclamp(p);
 	fbg_cb = READ_ONCE(g_fbg_uclamp_cb);
 	if (fbg_cb)
-		fbg_min = fbg_cb(p);
+		fbg_min = max(fbg_min, fbg_cb(p));
 
 	if (fbg_min > target)
 		target = fbg_min;
@@ -614,6 +612,7 @@ static ssize_t sa_scene_write(struct file *file, const char __user *buf,
 	if (kstrtouint_from_user(buf, count, 0, &val))
 		return -EINVAL;
 	WRITE_ONCE(g_sa_scene, val);
+	oplus_fbg_notify_scene(val);
 	cb = READ_ONCE(g_sa_scene_cb);
 	if (cb)
 		cb(val);
@@ -657,7 +656,7 @@ static int __init oplus_sched_assist_init(void)
 
 	sa_init_cpu_topology();
 
-	sa_sched_root = proc_mkdir("oplus_scheduler", NULL);
+	sa_sched_root = oplus_sched_get_root_dir();
 	if (sa_sched_root)
 		sa_dir = proc_mkdir("sched_assist", sa_sched_root);
 	if (sa_dir) {
@@ -671,13 +670,10 @@ static int __init oplus_sched_assist_init(void)
 	}
 
 	ret = register_trace_android_rvh_uclamp_eff_get(sa_uclamp_eff_get, NULL);
-	if (ret)
+	if (!ret)
+		oplus_fbg_set_sa_owns_uclamp(true);
+	else
 		pr_warn("uclamp_eff_get hook unavailable: %d\n", ret);
-
-	pr_info("init done (little=%*pbl big=%*pbl uclamp_min=%u)\n",
-		cpumask_pr_args(&sa_little_mask),
-		cpumask_pr_args(&sa_big_mask),
-		g_ux_min_uclamp);
 	return 0;
 }
 

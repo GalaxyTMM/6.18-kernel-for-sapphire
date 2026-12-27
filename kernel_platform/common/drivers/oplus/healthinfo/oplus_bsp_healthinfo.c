@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Built-in SM6225 Oplus healthinfo system monitor for ColorOS 17 / Linux 6.18.
+ * Tracks direct reclaim stalls, memory snapshot, and runtime tuning knobs
+ * with minimal overhead (zero hot-path locks, recovery-safe).
+ */
+#define pr_fmt(fmt) "oplus_healthinfo: " fmt
+
+#include <linux/init.h>
+#include <linux/module.h>
+#include <linux/kernel.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/uaccess.h>
+#include <linux/atomic.h>
+#include <linux/mm.h>
+#include <linux/mmzone.h>
+#include <linux/vmstat.h>
+#include <linux/ktime.h>
+#include <linux/percpu.h>
+#include <linux/string.h>
+#include <trace/hooks/vmscan.h>
+#include <soc/oplus/boot/boot_mode.h>
+
+struct hi_reclaim_stat {
+	u64 start_ns;
+	u64 count;
+	u64 total_ns;
+	u64 max_ns;
+};
+
+static DEFINE_PER_CPU(struct hi_reclaim_stat, hi_reclaim_pcpu);
+static struct proc_dir_entry *hi_dir;
+static atomic_t hi_enable = ATOMIC_INIT(1);
+static atomic_t hi_para_tuning = ATOMIC_INIT(0);
+
+static void hi_direct_reclaim_begin(void *unused, int *prio)
+{
+	if (!atomic_read(&hi_enable))
+		return;
+	this_cpu_write(hi_reclaim_pcpu.start_ns, ktime_get_ns());
+}
+
+static void hi_direct_reclaim_end(void *unused, int prio)
+{
+	u64 start, delta;
+	struct hi_reclaim_stat *s;
+
+	if (!atomic_read(&hi_enable))
+		return;
+	start = this_cpu_read(hi_reclaim_pcpu.start_ns);
+	if (!start)
+		return;
+	this_cpu_write(hi_reclaim_pcpu.start_ns, 0);
+	delta = ktime_get_ns() - start;
+	s = this_cpu_ptr(&hi_reclaim_pcpu);
+	s->count++;
+	s->total_ns += delta;
+	if (delta > s->max_ns)
+		s->max_ns = delta;
+}
+
+static int hi_memory_info_show(struct seq_file *m, void *v)
+{
+	struct sysinfo si;
+	int cpu;
+	u64 cnt = 0, total_ns = 0, max_ns = 0;
+
+	si_meminfo(&si);
+	for_each_possible_cpu(cpu) {
+		struct hi_reclaim_stat *s = per_cpu_ptr(&hi_reclaim_pcpu, cpu);
+
+		cnt += READ_ONCE(s->count);
+		total_ns += READ_ONCE(s->total_ns);
+		if (READ_ONCE(s->max_ns) > max_ns)
+			max_ns = READ_ONCE(s->max_ns);
+	}
+
+	seq_printf(m,
+		   "total_kb=%lu free_kb=%lu cached_kb=%lu swap_free_kb=%lu\n"
+		   "direct_reclaim_cnt=%llu direct_reclaim_total_ms=%llu direct_reclaim_max_ms=%llu\n",
+		   (si.totalram << (PAGE_SHIFT - 10)),
+		   (si.freeram << (PAGE_SHIFT - 10)),
+		   (global_node_page_state(NR_FILE_PAGES) << (PAGE_SHIFT - 10)),
+		   (si.freeswap << (PAGE_SHIFT - 10)),
+		   (unsigned long long)cnt,
+		   (unsigned long long)(total_ns / NSEC_PER_MSEC),
+		   (unsigned long long)(max_ns / NSEC_PER_MSEC));
+	return 0;
+}
+
+static int hi_memory_info_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, hi_memory_info_show, NULL);
+}
+
+static const struct proc_ops hi_mem_ops = {
+	.proc_open	= hi_memory_info_open,
+	.proc_read	= seq_read,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int hi_sched_latency_show(struct seq_file *m, void *v)
+{
+	int cpu;
+	u64 cnt = 0, max_ns = 0;
+
+	for_each_possible_cpu(cpu) {
+		struct hi_reclaim_stat *s = per_cpu_ptr(&hi_reclaim_pcpu, cpu);
+
+		cnt += READ_ONCE(s->count);
+		if (READ_ONCE(s->max_ns) > max_ns)
+			max_ns = READ_ONCE(s->max_ns);
+	}
+	seq_printf(m, "stall_events=%llu max_stall_ms=%llu\n",
+		   (unsigned long long)cnt,
+		   (unsigned long long)(max_ns / NSEC_PER_MSEC));
+	return 0;
+}
+
+static int hi_sched_latency_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, hi_sched_latency_show, NULL);
+}
+
+static const struct proc_ops hi_sched_ops = {
+	.proc_open	= hi_sched_latency_open,
+	.proc_read	= seq_read,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static ssize_t hi_para_write(struct file *file, const char __user *buf,
+			     size_t count, loff_t *ppos)
+{
+	char kbuf[16];
+	int val;
+
+	if (count == 0 || count >= sizeof(kbuf))
+		return -EINVAL;
+	if (copy_from_user(kbuf, buf, count))
+		return -EFAULT;
+	kbuf[count] = '\0';
+	if (kstrtoint(strim(kbuf), 0, &val))
+		return -EINVAL;
+	atomic_set(&hi_para_tuning, val);
+	atomic_set(&hi_enable, val >= 0 ? 1 : 0);
+	return count;
+}
+
+static int hi_para_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "%d\n", atomic_read(&hi_para_tuning));
+	return 0;
+}
+
+static int hi_para_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, hi_para_show, NULL);
+}
+
+static const struct proc_ops hi_para_ops = {
+	.proc_open	= hi_para_open,
+	.proc_read	= seq_read,
+	.proc_write	= hi_para_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int __init oplus_healthinfo_init(void)
+{
+	int ret;
+
+	hi_dir = proc_mkdir("oplus_healthinfo", NULL);
+	if (!hi_dir)
+		return -ENOMEM;
+
+	proc_create("para_tuning", 0664, hi_dir, &hi_para_ops);
+	proc_create("memory_info", 0444, hi_dir, &hi_mem_ops);
+	proc_create("sched_latency", 0444, hi_dir, &hi_sched_ops);
+
+	if (oplus_is_recovery_mode())
+		return 0;
+
+	ret = register_trace_android_vh_direct_reclaim_begin(hi_direct_reclaim_begin, NULL);
+	if (ret)
+		pr_err("direct_reclaim_begin hook failed: %d\n", ret);
+	ret = register_trace_android_vh_direct_reclaim_end(hi_direct_reclaim_end, NULL);
+	if (ret)
+		pr_err("direct_reclaim_end hook failed: %d\n", ret);
+
+	return 0;
+}
+late_initcall(oplus_healthinfo_init);
+
+MODULE_DESCRIPTION("Oplus healthinfo built-in for SM6225 / Linux 6.18");
+MODULE_LICENSE("GPL v2");

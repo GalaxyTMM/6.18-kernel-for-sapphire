@@ -68,4 +68,40 @@ config OPLUS_FMONITOR
 	depends on F2FS_FS
 	default n
 
+config OPLUS_FRAME_BOOST
+	bool "Oplus frame_boost SM6225 (4+4) EEVDF built-in"
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_MIDAS
+	bool "Oplus midas v2 performance middleware built-in"
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_HEALTHINFO
+	bool "Oplus healthinfo system monitor built-in"
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_LEVELPROTECT
+	bool "Oplus levelprotect MGLRU watermark guard built-in"
+	select OPLUS_MEM_CORE
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_FG_UID
+	bool "Oplus foreground UID tracker (/proc/fg_info/fg_uids)"
+	default n
+
+config OPLUS_STORAGE
+	bool "Oplus storage info and per-CPU io_metrics built-in"
+	select OPLUS_BOOT
+	default n
+
+config OPLUS_CHG
+	bool "Oplus 33W SuperVOOC power_supply bridge for sapphire"
+	depends on POWER_SUPPLY
+	select OPLUS_BOOT
+	default n
+
 endmenu

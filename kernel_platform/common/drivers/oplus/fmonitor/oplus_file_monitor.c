@@ -291,9 +291,17 @@ static void f2fs_unregister_tracepoint_probes(void)
 
 static struct proc_dir_entry *oplus_storage_procfs = NULL;
 
+#if IS_ENABLED(CONFIG_OPLUS_STORAGE)
+extern struct proc_dir_entry *oplus_storage_proc_root(void);
+#endif
+
 static int __init file_monitor_init(void)
 {
+#if IS_ENABLED(CONFIG_OPLUS_STORAGE)
+	oplus_storage_procfs = oplus_storage_proc_root();
+#else
 	oplus_storage_procfs = proc_mkdir("oplus_storage", NULL);
+#endif
 	if (!oplus_storage_procfs) {
 		pr_err(FILE_MONITOR_LOG_TAG" Failed to create oplus_storage procfs\n");
 		return -EFAULT;

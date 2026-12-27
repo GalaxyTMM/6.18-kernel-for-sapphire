@@ -141,6 +141,35 @@ bool oplus_is_recovery_mode(void)
 }
 EXPORT_SYMBOL(oplus_is_recovery_mode);
 
+bool oplus_is_charger_mode(void)
+{
+	static int cached = -1;
+	char val[64];
+
+	if (cached != -1)
+		return cached != 0;
+
+	if (strstr(bootmode, "charger") || !strcmp(charger_present, "1")) {
+		cached = 1;
+		return true;
+	}
+
+	if (oplus_bootarg_get_value("androidboot.mode", val, sizeof(val)) &&
+	    strstr(val, "charger")) {
+		cached = 1;
+		return true;
+	}
+
+	if (saved_command_line && strstr(saved_command_line, "androidboot.mode=charger")) {
+		cached = 1;
+		return true;
+	}
+
+	cached = 0;
+	return false;
+}
+EXPORT_SYMBOL(oplus_is_charger_mode);
+
 bool check_ftmaging_from_bootargs(void);
 bool check_ftmaging_from_bootargs(void)
 {

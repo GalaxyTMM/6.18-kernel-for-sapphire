@@ -231,7 +231,7 @@ esac
 
 if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.config" $EXTRA_CONFIG_ARGS; fi
 
-# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18)
+# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18) + oplus_chg 33W SuperVOOC bridge
 "$COMMON/scripts/config" --file "$OUT/.config" \
   --enable OPLUS_SYSTEM_KERNEL_QCOM \
   --enable OPLUS_BOOT \
@@ -246,7 +246,14 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_DUMP_TASKS_MEM \
   --enable OPLUS_SIGKILL_DIAGNOSIS \
   --enable OPLUS_KSWAPD_OPT \
-  --enable OPLUS_FMONITOR
+  --enable OPLUS_FMONITOR \
+  --enable OPLUS_FRAME_BOOST \
+  --enable OPLUS_MIDAS \
+  --enable OPLUS_HEALTHINFO \
+  --enable OPLUS_LEVELPROTECT \
+  --enable OPLUS_FG_UID \
+  --enable OPLUS_STORAGE \
+  --enable OPLUS_CHG
 
 # Stage 2/Recovery safety: ensure all ramdisk decompressors and core recovery options are enabled
 "$COMMON/scripts/config" --file "$OUT/.config" \
@@ -286,7 +293,15 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --disable KASAN \
   --disable KASAN_HW_TAGS \
   --disable KASAN_VMALLOC \
+  --disable UBSAN \
+  --disable KCSAN \
+  --disable PROVE_LOCKING \
+  --disable DEBUG_LOCK_ALLOC \
+  --disable DEBUG_PREEMPT \
+  --disable SCHED_DEBUG \
   --disable SCHEDSTATS \
+  --disable FUNCTION_TRACER \
+  --disable FTRACE_SYSCALLS \
   --enable SLUB_DEBUG \
   --disable SLUB_DEBUG_ON \
   --enable ARM64_MTE \
@@ -294,7 +309,17 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --disable BLK_DEBUG_FS \
   --disable PM_DEBUG \
   --disable IOSCHED_BFQ \
-  --enable STRIP_ASM_SYMS
+  --enable STRIP_ASM_SYMS \
+  --enable RELR \
+  --enable PREEMPT \
+  --enable HZ_250 \
+  --enable LRU_GEN \
+  --enable LRU_GEN_ENABLED \
+  --module ZRAM \
+  --module ZSMALLOC \
+  --enable ZRAM_BACKEND_LZ4 \
+  --enable ZRAM_BACKEND_ZSTD \
+  --enable ZRAM_DEF_COMP_LZ4
 
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
@@ -319,6 +344,19 @@ REQUIRED_CFGS=(
   CONFIG_OPLUS_SIGKILL_DIAGNOSIS
   CONFIG_OPLUS_KSWAPD_OPT
   CONFIG_OPLUS_FMONITOR
+  CONFIG_OPLUS_FRAME_BOOST
+  CONFIG_OPLUS_MIDAS
+  CONFIG_OPLUS_HEALTHINFO
+  CONFIG_OPLUS_LEVELPROTECT
+  CONFIG_OPLUS_FG_UID
+  CONFIG_OPLUS_STORAGE
+  CONFIG_OPLUS_CHG
+  CONFIG_PREEMPT
+  CONFIG_LRU_GEN
+  CONFIG_LRU_GEN_ENABLED
+  CONFIG_TCP_CONG_BBR
+  CONFIG_DEFAULT_BBR
+  CONFIG_RELR
   CONFIG_BLK_DEV_INITRD
   CONFIG_RD_GZIP
   CONFIG_RD_BZIP2
@@ -372,7 +410,13 @@ if [ -n "$MISSING_CFGS" ]; then
   echo "ABORT: missing configs:$MISSING_CFGS" >&2
   exit 1
 fi
-echo "OK: all ${#REQUIRED_CFGS[@]} required Oplus/Recovery/KSU configs verified =y"
+for msym in CONFIG_ZRAM CONFIG_ZSMALLOC; do
+  if ! grep -qx "${msym}=m" "$OUT/.config"; then
+    echo "ERROR: expected modular config ${msym}=m after olddefconfig!" >&2
+    exit 1
+  fi
+done
+echo "OK: all ${#REQUIRED_CFGS[@]} required Oplus/Recovery/KSU/Opt configs verified =y (+ ZRAM/ZSMALLOC =m)"
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="
 print_stats "Phase 2 start"
@@ -384,8 +428,8 @@ run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   Image
 print_stats "Phase 2 Image done"
-echo "=== Automated System.map Verification (Oplus built-ins) ==="
-for sym in register_devinfo register_device_proc get_project get_PCB_Version oplus_is_recovery_mode oplus_bootarg_get_value; do
+echo "=== Automated System.map Verification (Oplus built-ins + oplus_chg) ==="
+for sym in register_devinfo register_device_proc get_project get_PCB_Version oplus_is_recovery_mode oplus_is_charger_mode oplus_bootarg_get_value fbg_get_boost_uclamp oplus_fbg_notify_scene oplus_fbg_set_sa_owns_uclamp oplus_sched_get_root_dir oplus_midas_report_scene oplus_is_fg_uid oplus_storage_proc_root oplus_mem_proc_root; do
   if grep -qE " [TtDdRr] ${sym}$" "$OUT/System.map"; then
     echo "OK symbol: $sym"
   else
@@ -393,7 +437,7 @@ for sym in register_devinfo register_device_proc get_project get_PCB_Version opl
     exit 1
   fi
 done
-for init_sym in device_info_init oplus_project_init; do
+for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus_midas_init oplus_healthinfo_init oplus_levelprotect_init oplus_fg_uid_init oplus_storage_init oplus_chg_sapphire_init; do
   if grep -qE "${init_sym}" "$OUT/System.map"; then
     echo "OK init symbol: $init_sym"
   else

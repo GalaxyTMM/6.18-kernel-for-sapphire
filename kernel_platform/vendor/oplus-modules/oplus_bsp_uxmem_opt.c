@@ -358,7 +358,6 @@ static int __init uxmem_opt_init(void)
 	if (ret)
 		pr_warn("kvmalloc_node_use_vmalloc failed: %d\n", ret);
 
-	pr_info("init done (16M/2M clean pool)\n");
 	return 0;
 }
 

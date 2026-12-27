@@ -33,9 +33,11 @@ extern bool op_is_monitorable_boot(void);
 #endif
 #if IS_ENABLED(CONFIG_OPLUS_BOOT)
 extern bool oplus_is_recovery_mode(void);
+extern bool oplus_is_charger_mode(void);
 extern bool oplus_bootarg_get_value(const char *key, char *out, size_t out_sz);
 #else
 static inline bool oplus_is_recovery_mode(void) { return false; }
+static inline bool oplus_is_charger_mode(void) { return false; }
 static inline bool oplus_bootarg_get_value(const char *key, char *out, size_t out_sz)
 {
 	return false;

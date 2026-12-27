@@ -83,7 +83,7 @@ $K M=$I IPA_ROOT=$I modules KERNEL_SRC=$COMMON KERNEL_ROOT=$COMMON CONFIG_ARCH_K
   NOSTDINC_FLAGS="-nostdinc -I$I/include -I$I/include/uapi -I$SOC/include -I$SOC/include/uapi $EI" \
   KCFLAGS="-Wno-error -include $ASSETS/tp-autoconf.h $TP_UFLAGS -DCONFIG_ARCH_KHAJE=1"
 
-step "oplus-modules (Stage 2: sched_assist, frame_boost, zram_opt, dynamic_readahead, uxmem_opt, horae_shell_temp)"
+step "oplus-modules (Stage 2: sched_assist, zram_opt, dynamic_readahead, uxmem_opt, hybridswap_zram, horae_shell_temp)"
 OM=$V/oplus-modules
 $K M=$OM modules \
   KCFLAGS="-Werror=incompatible-function-pointer-types"
@@ -104,7 +104,7 @@ AS=$W/assets; cp -a "$ASSETS" "$AS"
 for l in "$AS/stage1_modules.load" "$AS/stage1_modules.load.recovery"; do
   grep -vxE "onewire_gpio.ko|batt-ds28e16.ko" "$l" > "$l.t"; mv "$l.t" "$l"
 done
-for om in oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
+for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko; do
   grep -qxF "$om" "$AS/stage1_modules.load" || echo "$om" >> "$AS/stage1_modules.load"
 done
 rm -rf "$AS/vendor_dlkm_etc"; cp -a "$SAPP/vendor_dlkm_etc" "$AS/vendor_dlkm_etc"
@@ -127,13 +127,24 @@ sed -i "s|^kernel\.string=.*|kernel.string=${KREL} (${VL}) for sapphire|" "$AK/a
 cp -f "$OUT/arch/arm64/boot/Image" "$W/stage1_modules.tar.gz" "$W/vendor_dlkm.img" "$AK/"
 printf '%s\n' "========================================" "  ${KREL}" "  ${VL} - Redmi Note 13 4G (sapphire/sapphiren)" "========================================" > "$AK/banner"
 OUTD=$WS_ROOT/out-release; mkdir -p "$OUTD"
-# Also export standalone Oplus .ko bundle for inspection/manual vendor_boot patching
+# Also export standalone Oplus/thermal/zram .ko bundle for inspection/manual vendor_boot patching
 OM_BUNDLE="$OUTD/oplus-stage2-modules.tar.gz"
 OM_TMP="$W/oplus_bundle"; rm -rf "$OM_TMP"; mkdir -p "$OM_TMP"
-for om in oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko; do
-  [ -f "$PAYLOAD/$om" ] && cp -f "$PAYLOAD/$om" "$OM_TMP/"
+S1_CHK="$W/s1_check"; rm -rf "$S1_CHK"; mkdir -p "$S1_CHK"
+tar -xzf "$W/stage1_modules.tar.gz" -C "$S1_CHK"
+echo "=== Automated Stage 1 vendor_boot Module Verification ==="
+for req_ko in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_uxmem_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko zram.ko zsmalloc.ko; do
+  [ -f "$S1_CHK/$req_ko" ] || { echo "ERROR: missing $req_ko in stage1_modules.tar.gz!" >&2; exit 1; }
+  vm=$(modinfo -F vermagic "$S1_CHK/$req_ko" 2>/dev/null || true)
+  [ "${vm%% *}" = "$KREL" ] || { echo "ERROR: vermagic mismatch in $req_ko: $vm (expected $KREL)" >&2; exit 1; }
+  cp -f "$S1_CHK/$req_ko" "$OM_TMP/"
+  echo "OK stage1 module: $req_ko ($vm)"
 done
-printf '%s\n' oplus_bsp_sched_assist.ko oplus_bsp_frame_boost.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko horae_shell_temp.ko > "$OM_TMP/modules.load"
+for meta in modules.load modules.dep modules.alias modules.softdep; do
+  [ -f "$S1_CHK/$meta" ] || { echo "ERROR: missing $meta in stage1_modules.tar.gz!" >&2; exit 1; }
+  echo "OK metadata: $meta"
+done
+printf '%s\n' zsmalloc.ko zram.ko oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_uxmem_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko > "$OM_TMP/modules.load"
 tar -czf "$OM_BUNDLE" -C "$OM_TMP" .
 ZIP="FirstKernel-${KREL%%-*}-${VL}-sapphire-$(date -u +%Y%m%d).zip"
 rm -f "$OUTD/$ZIP"; (cd "$AK" && zip -qr9 "$OUTD/$ZIP" . -x '*.git*')

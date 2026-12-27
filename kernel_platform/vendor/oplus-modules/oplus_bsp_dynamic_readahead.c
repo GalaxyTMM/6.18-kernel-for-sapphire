@@ -92,7 +92,6 @@ static int __init dynamic_readahead_init(void)
 		return ret;
 	}
 
-	pr_info("init done (high_wm=%llu pages)\n", high_wm);
 	return 0;
 }
 

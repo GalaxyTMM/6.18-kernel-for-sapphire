@@ -179,7 +179,6 @@ static int __init zram_opt_init(void)
 	if (ret)
 		pr_warn("direct_reclaim_begin hook failed: %d\n", ret);
 
-	pr_info("init done\n");
 	return 0;
 }
 

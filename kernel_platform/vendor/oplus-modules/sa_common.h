@@ -32,6 +32,12 @@ const struct cpumask *oplus_sched_get_little_mask(void);
 void oplus_sched_register_fbg_cb(oplus_fbg_uclamp_cb_t cb);
 void oplus_sched_register_scene_cb(oplus_sa_scene_cb_t cb);
 unsigned int oplus_sched_get_scene(void);
-struct proc_dir_entry *oplus_sched_get_root_dir(void);
+
+/* Provided by built-in drivers/oplus/frame_boost & mm/fg_uid */
+extern struct proc_dir_entry *oplus_sched_get_root_dir(void);
+extern unsigned int fbg_get_boost_uclamp(struct task_struct *task);
+extern void oplus_fbg_notify_scene(unsigned int scene);
+extern void oplus_fbg_set_sa_owns_uclamp(bool owned);
+extern bool oplus_is_fg_uid(uid_t uid);
 
 #endif /* _OPLUS_SA_COMMON_H_ */
