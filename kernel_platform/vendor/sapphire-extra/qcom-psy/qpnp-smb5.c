@@ -1357,17 +1357,23 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 		rc = smblib_get_prop_batt_cycle(chg, pval);
 		break;
-	case POWER_SUPPLY_PROP_CHARGE_FULL:
+	case POWER_SUPPLY_PROP_CHARGE_FULL: {
+		int soh = -EINVAL;
+
 		rc = smblib_get_prop_from_bms(chg,
 				SMB5_QG_CHARGE_FULL, &pval->intval);
 		/* Xiaomi: never report more than the design capacity */
 		if (pval->intval > BATT_DESIGN_CAPACITY_UAH)
 			pval->intval = BATT_DESIGN_CAPACITY_UAH;
+		/* Apply real QG SOH when learned charge_full is still at nominal */
+		if (!rc && pval->intval >= BATT_DESIGN_CAPACITY_UAH &&
+		    !smblib_get_prop_from_bms(chg, SMB5_QG_SOH, &soh) &&
+		    soh > 0 && soh <= 100)
+			pval->intval = (BATT_DESIGN_CAPACITY_UAH / 100) * soh;
 		break;
+	}
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 		pval->intval = BATT_DESIGN_CAPACITY_UAH;
-		pr_info("%s:charge_full_design is %d \n", __func__,
-			pval->intval);
 		return 0;
 	case POWER_SUPPLY_PROP_TIME_TO_FULL_NOW:
 		rc = smblib_get_prop_from_bms(chg,

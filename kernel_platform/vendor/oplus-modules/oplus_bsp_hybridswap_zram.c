@@ -67,6 +67,7 @@ static int hs_stat_show(struct seq_file *m, void *v)
 	struct sysinfo si;
 
 	si_meminfo(&si);
+	si_swapinfo(&si);
 	seq_printf(m,
 		   "hybridswap_enable=%d\n"
 		   "swapd_pid=%d\n"
@@ -159,4 +160,5 @@ module_exit(oplus_hybridswap_zram_exit);
 
 MODULE_DESCRIPTION("Oplus hybridswap_zram companion for SM6225 / Linux 6.18");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("MINIDUMP");
 MODULE_SOFTDEP("pre: zsmalloc zram oplus_bsp_zram_opt");

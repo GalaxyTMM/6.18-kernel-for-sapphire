@@ -67,6 +67,7 @@ static int hi_memory_info_show(struct seq_file *m, void *v)
 	u64 cnt = 0, total_ns = 0, max_ns = 0;
 
 	si_meminfo(&si);
+	si_swapinfo(&si);
 	for_each_possible_cpu(cpu) {
 		struct hi_reclaim_stat *s = per_cpu_ptr(&hi_reclaim_pcpu, cpu);
 

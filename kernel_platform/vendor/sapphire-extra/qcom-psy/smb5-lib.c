@@ -923,6 +923,7 @@ static const char * const smblib_qg_ext_iio_chan[] = {
 	[SMB5_QG_TIME_TO_FULL_NOW] = "time_to_full_now",
 	[SMB5_QG_FFC_CHG_TERMINATION_CURRENT] = "ffc_chg_termination_current",
 	[SMB5_QG_SHUTDOWN_DELAY] = "shutdown_delay",
+	[SMB5_QG_SOH] = "soh",
 	[SMB5_QG_BATT_FULL_CURRENT] = "batt_full_current",
 };
 

@@ -72,6 +72,9 @@ struct oplus_chg_state {
 	int bat_temp;		/* tenths of degC */
 	int bat_cc;
 	int bat_fcc_mah;
+	int bat_design_cap_mah;
+	int bat_rm_mah;
+	int bat_soh;
 	int bat_ttf_sec;
 	int bat_auth;
 	int hw_max_ua;
@@ -222,6 +225,15 @@ static void oplus_chg_refresh_locked(void)
 			g_chg.bat_cc = max(tmp, 0);
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CHARGE_FULL, &tmp))
 			g_chg.bat_fcc_mah = max(tmp / 1000, 0);
+		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN, &tmp))
+			g_chg.bat_design_cap_mah = max(tmp / 1000, 0);
+		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CHARGE_COUNTER, &tmp))
+			g_chg.bat_rm_mah = max(tmp / 1000, 0);
+		if (g_chg.bat_design_cap_mah > 0 && g_chg.bat_fcc_mah > 0)
+			g_chg.bat_soh = clamp(g_chg.bat_fcc_mah * 100 /
+					      g_chg.bat_design_cap_mah, 1, 100);
+		else
+			g_chg.bat_soh = 100;
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_TIME_TO_FULL_NOW, &tmp))
 			g_chg.bat_ttf_sec = max(tmp, 0);
 		if (!g_chg.hw_max_ua &&
@@ -352,6 +364,9 @@ CHG_BAT_RO_ATTR(ui_soc, bat_capacity);
 CHG_BAT_RO_ATTR(authenticate, bat_auth);
 CHG_BAT_RO_ATTR(battery_cc, bat_cc);
 CHG_BAT_RO_ATTR(battery_fcc, bat_fcc_mah);
+CHG_BAT_RO_ATTR(design_capacity, bat_design_cap_mah);
+CHG_BAT_RO_ATTR(battery_rm, bat_rm_mah);
+CHG_BAT_RO_ATTR(battery_soh, bat_soh);
 CHG_BAT_RO_ATTR(bcc_current, bcc_current_ma);
 CHG_BAT_RO_ATTR(chg_wattage, chg_wattage);
 CHG_BAT_RO_ATTR(adapter_wattage, adapter_wattage);
@@ -443,6 +458,9 @@ static struct attribute *oplus_chg_bat_attrs[] = {
 	&dev_attr_bat_authenticate.attr,
 	&dev_attr_bat_battery_cc.attr,
 	&dev_attr_bat_battery_fcc.attr,
+	&dev_attr_bat_design_capacity.attr,
+	&dev_attr_bat_battery_rm.attr,
+	&dev_attr_bat_battery_soh.attr,
 	&dev_attr_bat_bcc_current.attr,
 	&dev_attr_bat_mmi_charging_enable.attr,
 	&dev_attr_bat_short_c_in_idle.attr,
@@ -499,6 +517,7 @@ static int __init oplus_chg_sapphire_init(void)
 	g_chg.mmi_chg_enable = 1;
 	g_chg.last_applied_ua = -1;
 	g_chg.bat_auth = 1;
+	g_chg.bat_soh = 100;
 	g_chg.readonly_mode = oplus_is_recovery_mode() || oplus_is_charger_mode();
 	INIT_DELAYED_WORK(&g_chg.poll_work, oplus_chg_poll_fn);
 
