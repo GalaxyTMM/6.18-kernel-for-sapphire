@@ -253,7 +253,16 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_LEVELPROTECT \
   --enable OPLUS_FG_UID \
   --enable OPLUS_STORAGE \
-  --enable OPLUS_CHG
+  --enable OPLUS_CHG \
+  --enable OPLUS_AFS_CONFIG \
+  --enable OPLUS_BINDER_STRATEGY \
+  --enable OPLUS_CPU_UA_CTRL \
+  --enable OPLUS_EXIT_MM_OPTIMIZE \
+  --enable OPLUS_FREQQOS_MONITOR \
+  --enable OPLUS_LOCKING_STRATEGY \
+  --enable OPLUS_POWER_PROCS_LOAD \
+  --enable OPLUS_QOS_SCHED \
+  --enable OPLUS_TASK_CPUSTATS
 
 # Stage 2/Recovery safety: ensure all ramdisk decompressors and core recovery options are enabled
 "$COMMON/scripts/config" --file "$OUT/.config" \
@@ -284,7 +293,8 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable SCSI_UFSHCD \
   --enable PSTORE \
   --enable PSTORE_RAM \
-  --enable PSTORE_CONSOLE
+  --enable PSTORE_CONSOLE \
+  --set-val PANIC_TIMEOUT 5
 
 # Stage 3: Safe optimization & debug bloat removal (keeps KSU, SUSFS, BTF/BPF, KPROBES, PSTORE, SELINUX)
 # Keep SLUB_DEBUG (with SLUB_DEBUG_ON=n), ARM64_MTE, and ARM64_SVE enabled so core struct layouts
@@ -351,6 +361,15 @@ REQUIRED_CFGS=(
   CONFIG_OPLUS_FG_UID
   CONFIG_OPLUS_STORAGE
   CONFIG_OPLUS_CHG
+  CONFIG_OPLUS_AFS_CONFIG
+  CONFIG_OPLUS_BINDER_STRATEGY
+  CONFIG_OPLUS_CPU_UA_CTRL
+  CONFIG_OPLUS_EXIT_MM_OPTIMIZE
+  CONFIG_OPLUS_FREQQOS_MONITOR
+  CONFIG_OPLUS_LOCKING_STRATEGY
+  CONFIG_OPLUS_POWER_PROCS_LOAD
+  CONFIG_OPLUS_QOS_SCHED
+  CONFIG_OPLUS_TASK_CPUSTATS
   CONFIG_PREEMPT
   CONFIG_LRU_GEN
   CONFIG_LRU_GEN_ENABLED

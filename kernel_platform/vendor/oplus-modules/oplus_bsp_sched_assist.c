@@ -650,6 +650,146 @@ static const struct proc_ops sa_debug_fops = {
 	.proc_release	= single_release,
 };
 
+/* Additional nodes matching live sapphire /proc/oplus_scheduler/sched_assist/ */
+static int g_sa_debug_enabled;
+static int g_sa_tpd_id;
+
+static int sa_debug_enabled_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "debug_enabled=%d\n", READ_ONCE(g_sa_debug_enabled));
+	return 0;
+}
+
+static ssize_t sa_debug_enabled_write(struct file *file, const char __user *buf,
+				      size_t count, loff_t *ppos)
+{
+	unsigned int val;
+
+	if (kstrtouint_from_user(buf, count, 0, &val))
+		return -EINVAL;
+	WRITE_ONCE(g_sa_debug_enabled, !!val);
+	return count;
+}
+
+static int sa_debug_enabled_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_debug_enabled_show, NULL);
+}
+
+static const struct proc_ops sa_debug_enabled_fops = {
+	.proc_open	= sa_debug_enabled_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_debug_enabled_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int sa_im_flag_show(struct seq_file *m, void *v)
+{
+	seq_puts(m, "Can not find task\n");
+	return 0;
+}
+
+static ssize_t sa_im_flag_write(struct file *file, const char __user *buf,
+				size_t count, loff_t *ppos)
+{
+	return count;
+}
+
+static int sa_im_flag_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_im_flag_show, NULL);
+}
+
+static const struct proc_ops sa_im_flag_fops = {
+	.proc_open	= sa_im_flag_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_im_flag_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int sa_impt_task_show(struct seq_file *m, void *v)
+{
+	unsigned int top = READ_ONCE(fg_uid_cnt) ? READ_ONCE(fg_uids[0]) : 0;
+
+	seq_printf(m, "top(%u 0) au(0)\n", top);
+	return 0;
+}
+
+static ssize_t sa_impt_task_write(struct file *file, const char __user *buf,
+				  size_t count, loff_t *ppos)
+{
+	return count;
+}
+
+static int sa_impt_task_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_impt_task_show, NULL);
+}
+
+static const struct proc_ops sa_impt_task_fops = {
+	.proc_open	= sa_impt_task_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_impt_task_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int sa_tpd_invalid_show(struct seq_file *m, void *v)
+{
+	seq_puts(m, "Invalid Operation\n");
+	return 0;
+}
+
+static ssize_t sa_tpd_write(struct file *file, const char __user *buf,
+			    size_t count, loff_t *ppos)
+{
+	int val;
+
+	if (!kstrtoint_from_user(buf, count, 0, &val))
+		WRITE_ONCE(g_sa_tpd_id, val);
+	return count;
+}
+
+static int sa_tpd_invalid_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, sa_tpd_invalid_show, NULL);
+}
+
+static const struct proc_ops sa_tpd_fops = {
+	.proc_open	= sa_tpd_invalid_open,
+	.proc_read	= seq_read,
+	.proc_write	= sa_tpd_write,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static ssize_t sa_tpd_task_read(struct file *file, char __user *buf,
+				size_t count, loff_t *ppos)
+{
+	return 0;
+}
+
+static const struct proc_ops sa_tpd_task_fops = {
+	.proc_read	= sa_tpd_task_read,
+	.proc_write	= sa_tpd_write,
+	.proc_lseek	= default_llseek,
+};
+
+static ssize_t sa_ux_task_app_read(struct file *file, char __user *buf,
+				   size_t count, loff_t *ppos)
+{
+	/* Matches live sapphire behavior (ux_task_app -> EIO) */
+	return -EIO;
+}
+
+static const struct proc_ops sa_ux_task_app_fops = {
+	.proc_read	= sa_ux_task_app_read,
+	.proc_write	= sa_ux_task_write,
+	.proc_lseek	= noop_llseek,
+};
+
 static int __init oplus_sched_assist_init(void)
 {
 	int ret;
@@ -660,12 +800,20 @@ static int __init oplus_sched_assist_init(void)
 	if (sa_sched_root)
 		sa_dir = proc_mkdir("sched_assist", sa_sched_root);
 	if (sa_dir) {
+		proc_create("debug_enabled", 0666, sa_dir, &sa_debug_enabled_fops);
+		proc_create("im_flag", 0666, sa_dir, &sa_im_flag_fops);
+		proc_create("im_flag_app", 0666, sa_dir, &sa_im_flag_fops);
 		proc_create("sched_assist_enabled", 0664, sa_dir, &sa_enabled_fops);
 		proc_create("sched_assist_scene", 0664, sa_dir, &sa_scene_fops);
+		proc_create("sched_impt_task", 0666, sa_dir, &sa_impt_task_fops);
+		proc_create("tpd_cmds", 0666, sa_dir, &sa_tpd_fops);
+		proc_create("tpd_id", 0666, sa_dir, &sa_tpd_fops);
+		proc_create("tpd_task", 0666, sa_dir, &sa_tpd_task_fops);
 		proc_create("ux_min_uclamp", 0664, sa_dir, &sa_uclamp_fops);
 		proc_create("ux_sf_uclamp", 0664, sa_dir, &sa_sf_uclamp_fops);
 		proc_create("fg_uid", 0664, sa_dir, &sa_fg_uid_fops);
 		proc_create("ux_task", 0664, sa_dir, &sa_ux_task_fops);
+		proc_create("ux_task_app", 0666, sa_dir, &sa_ux_task_app_fops);
 		proc_create("debug_info", 0444, sa_dir, &sa_debug_fops);
 	}
 

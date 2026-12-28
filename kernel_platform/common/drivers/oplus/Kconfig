@@ -104,4 +104,41 @@ config OPLUS_CHG
 	select OPLUS_BOOT
 	default n
 
+config OPLUS_AFS_CONFIG
+	bool "Oplus AFS config proc interface (/proc/oplus_afs_config)"
+	default n
+
+config OPLUS_BINDER_STRATEGY
+	bool "Oplus binder strategy proc interface (/proc/oplus_binder)"
+	depends on ANDROID_BINDER_IPC
+	default n
+
+config OPLUS_CPU_UA_CTRL
+	bool "Oplus UA CPU ioctl (/proc/oplus_cpu) & touch_boost info (/proc/oplus_touch_boost)"
+	default n
+
+config OPLUS_EXIT_MM_OPTIMIZE
+	bool "Oplus exit_mm optimization proc interface (/proc/oplus_exit_mm_opitimize)"
+	default n
+
+config OPLUS_FREQQOS_MONITOR
+	bool "Oplus freqreq monitor proc interface (/proc/oplus_freqreq_monitor)"
+	default n
+
+config OPLUS_LOCKING_STRATEGY
+	bool "Oplus locking strategy proc interface (/proc/oplus_locking)"
+	default n
+
+config OPLUS_POWER_PROCS_LOAD
+	bool "Oplus power procs_load interface (/proc/oplus_power/top_process)"
+	default n
+
+config OPLUS_QOS_SCHED
+	bool "Oplus QoS scheduler proc interface (/proc/oplus_qos_sched)"
+	default n
+
+config OPLUS_TASK_CPUSTATS
+	bool "Oplus task_cpustats proc interface (/proc/task_cpustats)"
+	default n
+
 endmenu
