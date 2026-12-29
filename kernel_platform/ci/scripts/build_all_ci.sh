@@ -448,7 +448,7 @@ run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   Image
 print_stats "Phase 2 Image done"
-echo "=== Automated System.map Verification (Oplus built-ins + oplus_chg) ==="
+echo "=== Automated System.map Verification (Oplus built-ins; oplus_chg disabled) ==="
 for sym in register_devinfo register_device_proc get_project get_PCB_Version oplus_is_recovery_mode oplus_is_charger_mode oplus_bootarg_get_value fbg_get_boost_uclamp oplus_fbg_notify_scene oplus_fbg_set_sa_owns_uclamp oplus_sched_get_root_dir oplus_midas_report_scene oplus_is_fg_uid oplus_storage_proc_root oplus_mem_proc_root; do
   if grep -qE " [TtDdRr] ${sym}$" "$OUT/System.map"; then
     echo "OK symbol: $sym"
@@ -457,7 +457,7 @@ for sym in register_devinfo register_device_proc get_project get_PCB_Version opl
     exit 1
   fi
 done
-for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus_midas_init oplus_healthinfo_init oplus_levelprotect_init oplus_fg_uid_init oplus_storage_init oplus_chg_sapphire_init; do
+for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus_midas_init oplus_healthinfo_init oplus_levelprotect_init oplus_fg_uid_init oplus_storage_init; do
   if grep -qE "${init_sym}" "$OUT/System.map"; then
     echo "OK init symbol: $init_sym"
   else
@@ -465,6 +465,10 @@ for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus
     exit 1
   fi
 done
+if grep -qE "oplus_chg_sapphire_init" "$OUT/System.map"; then
+  echo "ERROR: oplus_chg_sapphire_init must not be present when OPLUS_CHG is removed!" >&2
+  exit 1
+fi
 run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   modules
