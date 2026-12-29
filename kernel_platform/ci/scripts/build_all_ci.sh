@@ -231,7 +231,9 @@ esac
 
 if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.config" $EXTRA_CONFIG_ARGS; fi
 
-# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18) + oplus_chg 33W SuperVOOC bridge
+# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18)
+# Note: OPLUS_CHG is explicitly disabled — sapphire uses native power_supply
+# (pm7250b-smb5, pm7250b-qg, sc8541, xm_smart_chg, batt_verify) directly.
 "$COMMON/scripts/config" --file "$OUT/.config" \
   --enable OPLUS_SYSTEM_KERNEL_QCOM \
   --enable OPLUS_BOOT \
@@ -253,7 +255,7 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_LEVELPROTECT \
   --enable OPLUS_FG_UID \
   --enable OPLUS_STORAGE \
-  --enable OPLUS_CHG \
+  --disable OPLUS_CHG \
   --enable OPLUS_AFS_CONFIG \
   --enable OPLUS_BINDER_STRATEGY \
   --enable OPLUS_CPU_UA_CTRL \
@@ -360,7 +362,6 @@ REQUIRED_CFGS=(
   CONFIG_OPLUS_LEVELPROTECT
   CONFIG_OPLUS_FG_UID
   CONFIG_OPLUS_STORAGE
-  CONFIG_OPLUS_CHG
   CONFIG_OPLUS_AFS_CONFIG
   CONFIG_OPLUS_BINDER_STRATEGY
   CONFIG_OPLUS_CPU_UA_CTRL

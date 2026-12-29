@@ -98,12 +98,6 @@ config OPLUS_STORAGE
 	select OPLUS_BOOT
 	default n
 
-config OPLUS_CHG
-	bool "Oplus 33W SuperVOOC power_supply bridge for sapphire"
-	depends on POWER_SUPPLY
-	select OPLUS_BOOT
-	default n
-
 config OPLUS_AFS_CONFIG
 	bool "Oplus AFS config proc interface (/proc/oplus_afs_config)"
 	default n

@@ -22,7 +22,6 @@ obj-$(CONFIG_OPLUS_HEALTHINFO)		+= healthinfo/
 obj-$(CONFIG_OPLUS_LEVELPROTECT)	+= mm/levelprotect/
 obj-$(CONFIG_OPLUS_FG_UID)		+= mm/fg_uid/
 obj-$(CONFIG_OPLUS_STORAGE)		+= storage/
-obj-$(CONFIG_OPLUS_CHG)			+= oplus_chg/
 obj-$(CONFIG_OPLUS_AFS_CONFIG)		+= afs_config/
 obj-$(CONFIG_OPLUS_BINDER_STRATEGY)	+= binder/
 obj-$(CONFIG_OPLUS_CPU_UA_CTRL)		+= cpu/
