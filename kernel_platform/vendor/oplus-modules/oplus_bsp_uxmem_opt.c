@@ -18,6 +18,7 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/sched/rt.h>
+#include <linux/atomic.h>
 #include <linux/string.h>
 #include <linux/sizes.h>
 #include <trace/hooks/mm.h>
@@ -41,10 +42,10 @@ static const unsigned int page_pool_nr_pages[] = {
 static struct ux_page_pool *pools[NUM_ORDERS];
 static struct task_struct *ux_page_pool_tsk;
 static wait_queue_head_t kworkthread_waitq;
-static unsigned int kworkthread_wait_flag;
+static atomic_t kworkthread_wait_flag = ATOMIC_INIT(0);
 static bool ux_page_pool_enabled;
 static bool fillthread_enabled;
-static unsigned long ux_pool_alloc_fail;
+static atomic_long_t ux_pool_alloc_fail = ATOMIC_LONG_INIT(0);
 static unsigned long ux_low_wm_pages;
 static struct proc_dir_entry *ux_page_pool_entry;
 
@@ -58,9 +59,9 @@ static inline int order_to_index(unsigned int order)
 
 static void page_pool_wakeup_process(void)
 {
-	if (unlikely(!ux_page_pool_enabled) || !fillthread_enabled)
+	if (unlikely(!READ_ONCE(ux_page_pool_enabled)) || !READ_ONCE(fillthread_enabled))
 		return;
-	kworkthread_wait_flag = 1;
+	atomic_set(&kworkthread_wait_flag, 1);
 	wake_up_interruptible(&kworkthread_waitq);
 }
 
@@ -79,6 +80,7 @@ static struct page *page_pool_remove(struct ux_page_pool *pool, int mt)
 	struct page *page;
 	unsigned long flags;
 	bool need_fill;
+	int orig_mt = mt;
 
 	spin_lock_irqsave(&pool->lock, flags);
 	page = list_first_entry_or_null(&pool->items[mt], struct page, lru);
@@ -89,8 +91,11 @@ static struct page *page_pool_remove(struct ux_page_pool *pool, int mt)
 	if (page) {
 		pool->count[mt]--;
 		list_del(&page->lru);
+		need_fill = (pool->count[mt] < pool->low[mt]) ||
+			    (pool->count[orig_mt] < pool->low[orig_mt]);
+	} else {
+		need_fill = true;
 	}
-	need_fill = pool->count[mt] < pool->low[mt];
 	spin_unlock_irqrestore(&pool->lock, flags);
 
 	if (need_fill)
@@ -121,14 +126,20 @@ static int ux_page_pool_fillthread(void *p)
 
 	while (!kthread_should_stop()) {
 		ret = wait_event_interruptible(kworkthread_waitq,
-					       kworkthread_wait_flag == 1 ||
+					       atomic_read(&kworkthread_wait_flag) == 1 ||
 					       kthread_should_stop());
 		if (kthread_should_stop())
 			break;
 		if (ret < 0)
 			continue;
 
-		kworkthread_wait_flag = 0;
+		atomic_set(&kworkthread_wait_flag, 0);
+		if (!READ_ONCE(fillthread_enabled))
+			continue;
+		/* Back off when free pages drop below 5% so kswapd0/MGLRU aren't fought. */
+		if (global_zone_page_state(NR_FREE_PAGES) < READ_ONCE(ux_low_wm_pages))
+			continue;
+
 		for (i = 0; i < NUM_ORDERS; i++) {
 			struct ux_page_pool *pool = pools[i];
 
@@ -136,9 +147,12 @@ static int ux_page_pool_fillthread(void *p)
 				continue;
 			for (j = 0; j < POOL_MIGRATETYPE_TYPES_SIZE; j++) {
 				while (!kthread_should_stop() &&
-				       pool->count[j] < pool->high[j]) {
+				       READ_ONCE(fillthread_enabled) &&
+				       READ_ONCE(pool->count[j]) < READ_ONCE(pool->high[j])) {
+					if (global_zone_page_state(NR_FREE_PAGES) <
+					    READ_ONCE(ux_low_wm_pages))
+						break;
 					if (page_pool_fill(pool, j) < 0) {
-						/* Back off under memory pressure instead of fighting MGLRU/kswapd. */
 						msleep(50);
 						break;
 					}
@@ -177,7 +191,8 @@ static struct page *ux_alloc_from_pool(unsigned int order, int migratetype)
 	int retries = 0;
 	int idx = order_to_index(order);
 
-	if (unlikely(!ux_page_pool_enabled) || idx < 0 || migratetype > MIGRATE_MOVABLE)
+	if (unlikely(!READ_ONCE(ux_page_pool_enabled)) || idx < 0 ||
+	    migratetype < 0 || migratetype >= POOL_MIGRATETYPE_TYPES_SIZE)
 		return NULL;
 
 	while (!page && retries < MAX_UXMEM_POOL_ALLOC_RETRIES) {
@@ -185,21 +200,8 @@ static struct page *ux_alloc_from_pool(unsigned int order, int migratetype)
 		retries++;
 	}
 	if (!page)
-		ux_pool_alloc_fail++;
+		atomic_long_inc(&ux_pool_alloc_fail);
 	return page;
-}
-
-static bool ux_refill_pool(struct page *page, unsigned int order, int mt)
-{
-	int idx = order_to_index(order);
-
-	if (unlikely(!ux_page_pool_enabled) || idx < 0 ||
-	    mt >= POOL_MIGRATETYPE_TYPES_SIZE)
-		return false;
-	if (pools[idx]->count[mt] >= pools[idx]->high[mt])
-		return false;
-	page_pool_add(pools[idx], page, mt);
-	return true;
 }
 
 static inline bool current_is_key_task(void)
@@ -216,7 +218,6 @@ static void get_page_from_uxmempool(void *data, gfp_t gfp_mask, int order,
 				    struct page **p_page)
 {
 	struct page *page = NULL;
-	int i;
 
 	if (likely((unsigned int)order >= NUM_ORDERS) ||
 	    in_interrupt() ||
@@ -229,10 +230,7 @@ static void get_page_from_uxmempool(void *data, gfp_t gfp_mask, int order,
 	if (!page)
 		return;
 
-	if (gfp_mask & __GFP_ZERO) {
-		for (i = 0; i < (1 << order); i++)
-			clear_highpage(page + i);
-	}
+	/* Pool pages are always freshly allocated with __GFP_ZERO; no double clear. */
 	*p_page = page;
 }
 
@@ -259,6 +257,11 @@ static ssize_t ux_page_pool_write(struct file *file, const char __user *buff,
 	str = strstrip(kbuf);
 
 	if (sscanf(str, "%d %d", &high_0, &high_1) == 2 && high_0 >= 0 && high_1 >= 0) {
+		if (!pools[0] || !pools[1])
+			return -ENODEV;
+		/* Cap pool sizes safely for 5.5 GiB RAM (max 64M order-0, 16M order-1). */
+		high_0 = min_t(int, high_0, (SZ_64M >> PAGE_SHIFT));
+		high_1 = min_t(int, high_1, (SZ_16M >> PAGE_SHIFT));
 		for (i = 0; i < POOL_MIGRATETYPE_TYPES_SIZE; i++) {
 			spin_lock_irqsave(&pools[0]->lock, flags);
 			pools[0]->high[i] = high_0 / POOL_MIGRATETYPE_TYPES_SIZE;
@@ -273,11 +276,11 @@ static ssize_t ux_page_pool_write(struct file *file, const char __user *buff,
 		return len;
 	}
 	if (strstr(str, "fillthread_pause")) {
-		fillthread_enabled = false;
+		WRITE_ONCE(fillthread_enabled, false);
 		return len;
 	}
 	if (strstr(str, "fillthread_resume")) {
-		fillthread_enabled = true;
+		WRITE_ONCE(fillthread_enabled, true);
 		page_pool_wakeup_process();
 		return len;
 	}
@@ -291,17 +294,21 @@ static ssize_t ux_page_pool_read(struct file *file, char __user *buffer,
 	int len = 0, i, j;
 
 	for (i = 0; i < NUM_ORDERS; i++) {
+		if (!pools[i])
+			continue;
 		for (j = 0; j < POOL_MIGRATETYPE_TYPES_SIZE; j++) {
 			len += scnprintf(kbuf + len, sizeof(kbuf) - len,
 					 "order:%u migratetype:%d low:%d high:%d count:%d\n",
-					 pools[i]->order, j, pools[i]->low[j],
-					 pools[i]->high[j], pools[i]->count[j]);
+					 pools[i]->order, j,
+					 READ_ONCE(pools[i]->low[j]),
+					 READ_ONCE(pools[i]->high[j]),
+					 READ_ONCE(pools[i]->count[j]));
 		}
 	}
 	len += scnprintf(kbuf + len, sizeof(kbuf) - len,
-			 "alloc_fail:%lu fillthread:%s\n",
-			 ux_pool_alloc_fail,
-			 fillthread_enabled ? "running" : "paused");
+			 "alloc_fail:%ld fillthread:%s\n",
+			 atomic_long_read(&ux_pool_alloc_fail),
+			 READ_ONCE(fillthread_enabled) ? "running" : "paused");
 	return simple_read_from_buffer(buffer, count, off, kbuf, len);
 }
 

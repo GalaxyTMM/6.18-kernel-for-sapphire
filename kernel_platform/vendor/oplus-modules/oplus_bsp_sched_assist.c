@@ -19,6 +19,7 @@
 #include <linux/rcupdate.h>
 #include <linux/spinlock.h>
 #include <linux/cpufreq.h>
+#include <linux/pid.h>
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
 #include <linux/string.h>
@@ -26,6 +27,7 @@
 #include "sa_common.h"
 
 #define SA_HASH_BITS	8
+#define SA_MAX_TASKS	256
 #define SA_MAX_FG_UIDS	16
 
 struct sa_task_entry {
@@ -46,6 +48,7 @@ static unsigned int fg_uid_cnt;
 static DEFINE_SPINLOCK(fg_uid_lock);
 
 static int g_sa_enabled = 1;
+static bool sa_uclamp_hook_registered;
 static unsigned int g_ux_min_uclamp = 160; /* 120 Hz UI/RenderThread floor (0..1024) */
 static unsigned int g_ux_sf_uclamp = 256;  /* 120 Hz compositor floor (SF/composer/RenderEngine) */
 static unsigned int g_sa_scene;
@@ -98,6 +101,17 @@ static void sa_init_cpu_topology(void)
 		else
 			cpumask_set_cpu(cpu, &sa_little_mask);
 		cpufreq_cpu_put(pol);
+	}
+
+	if (cpumask_empty(&sa_little_mask) || cpumask_empty(&sa_big_mask)) {
+		cpumask_clear(&sa_little_mask);
+		cpumask_clear(&sa_big_mask);
+		for_each_possible_cpu(cpu) {
+			if (cpu < 4)
+				cpumask_set_cpu(cpu, &sa_little_mask);
+			else
+				cpumask_set_cpu(cpu, &sa_big_mask);
+		}
 	}
 }
 
@@ -239,6 +253,24 @@ unsigned long oplus_get_im_flag(struct task_struct *task)
 }
 EXPORT_SYMBOL_GPL(oplus_get_im_flag);
 
+static void sa_prune_dead_locked(bool *dec_key)
+{
+	struct sa_task_entry *e;
+	struct hlist_node *tmp;
+	int bkt;
+
+	rcu_read_lock();
+	hash_for_each_safe(sa_task_ht, bkt, tmp, e, hnode) {
+		if (!find_vpid(e->pid)) {
+			hash_del_rcu(&e->hnode);
+			if (--sa_task_cnt == 0 && dec_key)
+				*dec_key = true;
+			kfree_rcu(e, rcu);
+		}
+	}
+	rcu_read_unlock();
+}
+
 void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 {
 	unsigned long flags;
@@ -251,12 +283,18 @@ void oplus_set_im_flag(struct task_struct *task, int bit, bool set)
 	spin_lock_irqsave(&sa_task_lock, flags);
 	e = sa_find_locked(task->pid);
 	if (!e && set) {
-		e = kzalloc(sizeof(*e), GFP_ATOMIC);
-		if (e) {
-			e->pid = task->pid;
-			hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
-			if (++sa_task_cnt == 1)
-				inc_key = true;
+		if (sa_task_cnt >= SA_MAX_TASKS / 2)
+			sa_prune_dead_locked(&dec_key);
+		if (sa_task_cnt < SA_MAX_TASKS) {
+			e = kzalloc(sizeof(*e), GFP_ATOMIC);
+			if (e) {
+				e->pid = task->pid;
+				hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
+				if (++sa_task_cnt == 1) {
+					inc_key = true;
+					dec_key = false;
+				}
+			}
 		}
 	}
 	if (e) {
@@ -292,12 +330,18 @@ void oplus_set_task_ux(struct task_struct *task, bool is_ux)
 	spin_lock_irqsave(&sa_task_lock, flags);
 	e = sa_find_locked(task->pid);
 	if (!e && is_ux) {
-		e = kzalloc(sizeof(*e), GFP_ATOMIC);
-		if (e) {
-			e->pid = task->pid;
-			hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
-			if (++sa_task_cnt == 1)
-				inc_key = true;
+		if (sa_task_cnt >= SA_MAX_TASKS / 2)
+			sa_prune_dead_locked(&dec_key);
+		if (sa_task_cnt < SA_MAX_TASKS) {
+			e = kzalloc(sizeof(*e), GFP_ATOMIC);
+			if (e) {
+				e->pid = task->pid;
+				hash_add_rcu(sa_task_ht, &e->hnode, e->pid);
+				if (++sa_task_cnt == 1) {
+					inc_key = true;
+					dec_key = false;
+				}
+			}
 		}
 	}
 	if (e) {
@@ -363,6 +407,8 @@ static void sa_uclamp_eff_get(void *data, struct task_struct *p,
 		return;
 	if (unlikely(!READ_ONCE(g_sa_enabled) || !p || !uclamp_max || !uclamp_eff || !ret))
 		return;
+	if (unlikely((p->flags & PF_KTHREAD) || in_interrupt()))
+		return;
 
 	if (sa_comm_is_compositor(p))
 		target = max_t(unsigned int, READ_ONCE(g_ux_min_uclamp),
@@ -410,7 +456,9 @@ static ssize_t sa_enabled_write(struct file *file, const char __user *buf,
 
 	if (kstrtoint_from_user(buf, count, 10, &val))
 		return -EINVAL;
-	g_sa_enabled = val ? 1 : 0;
+	WRITE_ONCE(g_sa_enabled, val ? 1 : 0);
+	if (sa_uclamp_hook_registered)
+		oplus_fbg_set_sa_owns_uclamp(val != 0);
 	return count;
 }
 
@@ -546,8 +594,27 @@ static ssize_t sa_ux_task_write(struct file *file, const char __user *buf,
 	if (task)
 		get_task_struct(task);
 	rcu_read_unlock();
-	if (!task)
+	if (!task) {
+		if (val == 0) {
+			unsigned long flags;
+			struct sa_task_entry *e;
+			bool dec_key = false;
+
+			spin_lock_irqsave(&sa_task_lock, flags);
+			e = sa_find_locked(pid);
+			if (e) {
+				hash_del_rcu(&e->hnode);
+				if (--sa_task_cnt == 0)
+					dec_key = true;
+				kfree_rcu(e, rcu);
+			}
+			spin_unlock_irqrestore(&sa_task_lock, flags);
+			if (dec_key)
+				static_branch_disable(&sa_has_custom_tasks);
+			return count;
+		}
 		return -ESRCH;
+	}
 
 	oplus_set_task_ux(task, val != 0);
 	put_task_struct(task);
@@ -670,10 +737,12 @@ static int __init oplus_sched_assist_init(void)
 	}
 
 	ret = register_trace_android_rvh_uclamp_eff_get(sa_uclamp_eff_get, NULL);
-	if (!ret)
+	if (!ret) {
+		sa_uclamp_hook_registered = true;
 		oplus_fbg_set_sa_owns_uclamp(true);
-	else
+	} else {
 		pr_warn("uclamp_eff_get hook unavailable: %d\n", ret);
+	}
 	return 0;
 }
 

@@ -1207,7 +1207,7 @@ static int qcom_geni_serial_port_setup(struct uart_port *uport)
 			return ret;
 		}
 	} else if (proto != GENI_SE_UART) {
-		dev_err(uport->dev, "Invalid FW loaded, proto: %d\n", proto);
+		dev_err_once(uport->dev, "Invalid FW loaded, proto: %d\n", proto);
 		return -ENXIO;
 	}
 

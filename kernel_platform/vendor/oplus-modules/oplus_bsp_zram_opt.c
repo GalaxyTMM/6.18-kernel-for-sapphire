@@ -11,6 +11,8 @@
 #include <linux/mm.h>
 #include <linux/sched/task.h>
 #include <linux/uaccess.h>
+#include <linux/atomic.h>
+#include <linux/sysfs.h>
 #include <linux/string.h>
 #include <linux/sizes.h>
 #include <trace/hooks/vmscan.h>
@@ -22,11 +24,11 @@
 #define PARA_BUF_LEN	256
 #define REAPER_SZ	(SZ_1M * 32 / PAGE_SIZE)
 
-static int g_direct_swappiness = 40;
+static int g_direct_swappiness = 20;
 static int g_swappiness = 100;
 static int g_hybridswapd_swappiness = 120;
 static unsigned long g_balance_thresh_pages;
-static unsigned long g_allocstall_ux;
+static atomic_long_t g_allocstall_ux = ATOMIC_LONG_INIT(0);
 static struct proc_dir_entry *para_entry;
 
 static void zo_set_swappiness(void *data, int *swappiness)
@@ -74,7 +76,7 @@ static void zo_killed_process_handler(void *unused, struct task_struct *killer,
 static void count_ux_allocstall(void *data, int order, gfp_t gfp_flags)
 {
 	if (test_task_ux(current))
-		g_allocstall_ux += 1;
+		atomic_long_inc(&g_allocstall_ux);
 }
 
 static int debug_get_val(char *buf, char *token, unsigned long *val)
@@ -185,9 +187,18 @@ static int __init zram_opt_init(void)
 /* android_rvh_set_balance_anon_file_reclaim is a restricted hook (permanent). */
 module_init(zram_opt_init);
 
+static int param_get_allocstall_ux(char *buf, const struct kernel_param *kp)
+{
+	return sysfs_emit(buf, "%ld\n", atomic_long_read(&g_allocstall_ux));
+}
+
+static const struct kernel_param_ops allocstall_ux_ops = {
+	.get = param_get_allocstall_ux,
+};
+
 module_param_named(vm_swappiness, g_swappiness, int, 0644);
 module_param_named(direct_vm_swappiness, g_direct_swappiness, int, 0644);
 module_param_named(hybridswapd_swappiness, g_hybridswapd_swappiness, int, 0644);
-module_param_named(allocstall_ux, g_allocstall_ux, ulong, 0644);
+module_param_cb(allocstall_ux, &allocstall_ux_ops, NULL, 0444);
 MODULE_DESCRIPTION("Oplus zram_opt adapted for SM6225 / Linux 6.18");
 MODULE_LICENSE("GPL v2");
