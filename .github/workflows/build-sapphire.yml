@@ -25,6 +25,15 @@ on:
         required: false
         default: ""
         type: string
+      reuse_gki_run_id:
+        description: "Optional run ID to reuse out-gki-<variant> artifact (empty = build fresh)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   matrix:
@@ -41,6 +50,7 @@ jobs:
 
   gki:
     needs: matrix
+    if: inputs.reuse_gki_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +103,7 @@ jobs:
 
   modules:
     needs: [matrix, gki]
+    if: ${{ !cancelled() && (needs.gki.result == 'success' || (needs.gki.result == 'skipped' && inputs.reuse_gki_run_id != '')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,8 +127,15 @@ jobs:
         with:
           swap_gb: "12"
       - uses: actions/download-artifact@v4
+        if: inputs.reuse_gki_run_id == ''
         with:
           name: out-gki-${{ matrix.variant }}
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_gki_run_id != ''
+        with:
+          name: out-gki-${{ matrix.variant }}
+          run-id: ${{ inputs.reuse_gki_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build vendor modules and the AnyKernel3 zip
         env:
           STAGE: modules

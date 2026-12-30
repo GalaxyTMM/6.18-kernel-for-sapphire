@@ -28,6 +28,12 @@
 #include <linux/suspend.h>
 #include <linux/vmalloc.h>
 #include <linux/panic_notifier.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/uaccess.h>
+#include <linux/sched/clock.h>
+#include <linux/cpufreq.h>
+#include <trace/hooks/cpufreq.h>
 #include "debug_symbol.h"
 #include <linux/version.h>
 #ifdef CONFIG_QCOM_MINIDUMP_PSTORE
@@ -104,9 +110,9 @@ static bool md_stack_inited = false;
 /* #endif */
 
 #ifdef CONFIG_QCOM_MINIDUMP_FTRACE
-#include <trace/hooks/ftrace_dump.h>
 #include <linux/ring_buffer.h>
 #include <linux/trace_seq.h>
+#include <trace/hooks/ftrace_dump.h>
 
 #define MD_FTRACE_BUF_SIZE	SZ_2M
 #define MD_FTRACE_BUF_MARKER	"==END=="
