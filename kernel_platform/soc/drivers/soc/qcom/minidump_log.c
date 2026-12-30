@@ -1521,6 +1521,13 @@ static void md_register_module_data(void)
 	}
 	preempt_enable();
 }
+#else /* CONFIG_QCOM_MINIDUMP_PANIC_DUMP */
+struct seq_buf;
+int md_register_panic_entries(int num_pages, char *name,
+			      struct seq_buf **global_buf)
+{
+	return -EOPNOTSUPP;
+}
 #endif /* CONFIG_QCOM_MINIDUMP_PANIC_DUMP */
 
 struct freq_log {
