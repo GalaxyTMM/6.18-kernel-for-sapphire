@@ -231,7 +231,7 @@ esac
 
 if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.config" $EXTRA_CONFIG_ARGS; fi
 
-# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18) + oplus_chg 33W SuperVOOC bridge
+# Stage 1: Oplus BSP built-in modules (SM6225 / Linux 6.18); oplus_chg disabled (native qpnp-smb5/qg/sc8541 only)
 "$COMMON/scripts/config" --file "$OUT/.config" \
   --enable OPLUS_SYSTEM_KERNEL_QCOM \
   --enable OPLUS_BOOT \
@@ -253,7 +253,7 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable OPLUS_LEVELPROTECT \
   --enable OPLUS_FG_UID \
   --enable OPLUS_STORAGE \
-  --enable OPLUS_CHG
+  --disable OPLUS_CHG
 
 # Stage 2/Recovery safety: ensure all ramdisk decompressors and core recovery options are enabled
 "$COMMON/scripts/config" --file "$OUT/.config" \
@@ -352,7 +352,6 @@ REQUIRED_CFGS=(
   CONFIG_OPLUS_LEVELPROTECT
   CONFIG_OPLUS_FG_UID
   CONFIG_OPLUS_STORAGE
-  CONFIG_OPLUS_CHG
   CONFIG_PREEMPT
   CONFIG_LRU_GEN
   CONFIG_LRU_GEN_ENABLED
@@ -431,7 +430,7 @@ run_nice make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= \
   KBUILD_BUILD_USER=root KBUILD_BUILD_HOST=sanketrohilla -j"$BUILD_JOBS" \
   Image
 print_stats "Phase 2 Image done"
-echo "=== Automated System.map Verification (Oplus built-ins + oplus_chg) ==="
+echo "=== Automated System.map Verification (Oplus built-ins) ==="
 for sym in register_devinfo register_device_proc get_project get_PCB_Version oplus_is_recovery_mode oplus_is_charger_mode oplus_bootarg_get_value fbg_get_boost_uclamp oplus_fbg_notify_scene oplus_fbg_set_sa_owns_uclamp oplus_sched_get_root_dir oplus_midas_report_scene oplus_is_fg_uid oplus_storage_proc_root oplus_mem_proc_root; do
   if grep -qE " [TtDdRr] ${sym}$" "$OUT/System.map"; then
     echo "OK symbol: $sym"
@@ -440,7 +439,7 @@ for sym in register_devinfo register_device_proc get_project get_PCB_Version opl
     exit 1
   fi
 done
-for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus_midas_init oplus_healthinfo_init oplus_levelprotect_init oplus_fg_uid_init oplus_storage_init oplus_chg_sapphire_init; do
+for init_sym in device_info_init oplus_project_init oplus_frame_boost_init oplus_midas_init oplus_healthinfo_init oplus_levelprotect_init oplus_fg_uid_init oplus_storage_init; do
   if grep -qE "${init_sym}" "$OUT/System.map"; then
     echo "OK init symbol: $init_sym"
   else
