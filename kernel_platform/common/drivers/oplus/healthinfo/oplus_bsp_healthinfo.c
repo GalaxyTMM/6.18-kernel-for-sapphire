@@ -15,6 +15,7 @@
 #include <linux/atomic.h>
 #include <linux/mm.h>
 #include <linux/mmzone.h>
+#include <linux/swap.h>
 #include <linux/vmstat.h>
 #include <linux/ktime.h>
 #include <linux/percpu.h>
