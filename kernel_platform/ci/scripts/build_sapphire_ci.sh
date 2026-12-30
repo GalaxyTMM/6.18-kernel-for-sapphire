@@ -103,6 +103,14 @@ W=$WS_ROOT/out-sapphire; rm -rf "$W"; mkdir -p "$W"
 AS=$W/assets; cp -a "$ASSETS" "$AS"
 for l in "$AS/stage1_modules.load" "$AS/stage1_modules.load.recovery"; do
   grep -vxE "onewire_gpio.ko|batt-ds28e16.ko|qcom-dload-mode.ko|qcom_va_minidump.ko" "$l" > "$l.t"; mv "$l.t" "$l"
+  for bm in $(cat "$SAPP/vendor_dlkm.blocklist"); do
+    grep -vxF "${bm}.ko" "$l" > "$l.t"; mv "$l.t" "$l"
+    grep -vxF "${bm//-/_}.ko" "$l" > "$l.t"; mv "$l.t" "$l"
+  done
+done
+# Ensure sapphire-native reboot reason, touch, and charge-pump modules are present in recovery
+for sm in sapphire_reboot_reason.ko sc8541_charger.ko bq25960_charger.ko xiaomi_touch_game.ko lct_tp.ko focaltech_ts_i2c.ko; do
+  grep -qxF "$sm" "$AS/stage1_modules.load.recovery" || echo "$sm" >> "$AS/stage1_modules.load.recovery"
 done
 for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko; do
   grep -qxF "$om" "$AS/stage1_modules.load" || echo "$om" >> "$AS/stage1_modules.load"

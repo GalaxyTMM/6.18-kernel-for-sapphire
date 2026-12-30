@@ -20,6 +20,8 @@ struct iio_channel **get_ext_channels(struct device *dev,
 		return ERR_PTR(-ENOMEM);
 
 	for (i = 0; i < size; i++) {
+		if (!channel_map[i])
+			continue;
 		iio_ch_ext[i] = devm_iio_channel_get(dev, channel_map[i]);
 
 		if (IS_ERR(iio_ch_ext[i])) {

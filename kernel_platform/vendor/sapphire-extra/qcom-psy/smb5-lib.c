@@ -923,7 +923,6 @@ static const char * const smblib_qg_ext_iio_chan[] = {
 	[SMB5_QG_TIME_TO_FULL_NOW] = "time_to_full_now",
 	[SMB5_QG_FFC_CHG_TERMINATION_CURRENT] = "ffc_chg_termination_current",
 	[SMB5_QG_SHUTDOWN_DELAY] = "shutdown_delay",
-	[SMB5_QG_SOH] = "soh",
 	[SMB5_QG_BATT_FULL_CURRENT] = "batt_full_current",
 };
 
@@ -943,6 +942,8 @@ static int smblib_read_iio_prop(struct smb_charger *chg,
 		if (IS_ERR_OR_NULL(chg->iio_chan_list_qg))
 			return -ENODEV;
 		iio_chan_list = chg->iio_chan_list_qg[iio_chan];
+		if (IS_ERR_OR_NULL(iio_chan_list))
+			return -ENODEV;
 		break;
 	case CP:
 		if (IS_ERR_OR_NULL(chg->iio_chan_list_cp))
@@ -973,6 +974,8 @@ static int smblib_write_iio_prop(struct smb_charger *chg,
 		if (IS_ERR_OR_NULL(chg->iio_chan_list_qg))
 			return -ENODEV;
 		iio_chan_list = chg->iio_chan_list_qg[iio_chan];
+		if (IS_ERR_OR_NULL(iio_chan_list))
+			return -ENODEV;
 		break;
 	case CP:
 		if (IS_ERR_OR_NULL(chg->iio_chan_list_cp))
@@ -1090,6 +1093,9 @@ int smblib_get_prop_from_bms(struct smb_charger *chg,
 	int rc;
 
 	if (IS_ERR_OR_NULL(chg->iio_chan_list_qg))
+		return -ENODEV;
+
+	if (IS_ERR_OR_NULL(chg->iio_chan_list_qg[channel]))
 		return -ENODEV;
 
 	rc = iio_read_channel_processed(chg->iio_chan_list_qg[channel],
