@@ -86,6 +86,8 @@ struct oplus_chg_state {
 	int last_applied_ua;
 	bool poll_active;
 	bool readonly_mode;
+	bool bat_valid;
+	int init_retries;
 };
 
 static struct oplus_chg_state g_chg;
@@ -209,14 +211,23 @@ static void oplus_chg_refresh_locked(void)
 	g_chg.bat_auth = auth_ok;
 
 	if (bat_psy) {
+		bool got_cap = false;
+		int cap_tmp = 0;
+
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_STATUS, &tmp))
 			g_chg.bat_status = tmp;
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_PRESENT, &tmp))
 			g_chg.bat_present = !!tmp;
-		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CAPACITY, &tmp))
-			g_chg.bat_capacity = clamp(tmp, 0, 100);
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &tmp))
 			bat_v_uv = max(tmp, 0);
+		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CAPACITY, &cap_tmp)) {
+			cap_tmp = clamp(cap_tmp, 0, 100);
+			/* Guard against bogus 0% glitch while battery voltage is healthy */
+			if (cap_tmp > 0 || (bat_v_uv > 0 && bat_v_uv < 3450000)) {
+				g_chg.bat_capacity = cap_tmp;
+				got_cap = true;
+			}
+		}
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_CURRENT_NOW, &tmp))
 			bat_i_ua = tmp;
 		if (!psy_read_int(bat_psy, POWER_SUPPLY_PROP_TEMP, &tmp))
@@ -241,8 +252,11 @@ static void oplus_chg_refresh_locked(void)
 		    tmp > 0)
 			g_chg.hw_max_ua = min(tmp, OPLUS_CHG_HW_MAX_UA);
 
-		g_chg.bat_voltage_mv = bat_v_uv / 1000;
+		if (bat_v_uv > 0)
+			g_chg.bat_voltage_mv = bat_v_uv / 1000;
 		g_chg.bat_current_ma = bat_i_ua / 1000;
+		if (got_cap && bat_v_uv > 0)
+			g_chg.bat_valid = true;
 	}
 
 	if (!g_chg.usb_online) {
@@ -310,17 +324,24 @@ static void oplus_chg_refresh_locked(void)
 
 static void oplus_chg_poll_fn(struct work_struct *work)
 {
-	bool keep_polling;
+	bool keep_polling = false;
+	unsigned int next_ms = OPLUS_CHG_POLL_MS;
 
 	mutex_lock(&g_chg.lock);
 	oplus_chg_refresh_locked();
-	keep_polling = (g_chg.usb_online != 0);
+	if (g_chg.usb_online) {
+		keep_polling = true;
+		next_ms = OPLUS_CHG_POLL_MS;
+	} else if (!g_chg.bat_valid && g_chg.init_retries > 0) {
+		g_chg.init_retries--;
+		keep_polling = true;
+		next_ms = 2000;
+	}
 	g_chg.poll_active = keep_polling;
 	mutex_unlock(&g_chg.lock);
 
 	if (keep_polling)
-		schedule_delayed_work(&g_chg.poll_work,
-				      msecs_to_jiffies(OPLUS_CHG_POLL_MS));
+		schedule_delayed_work(&g_chg.poll_work, msecs_to_jiffies(next_ms));
 }
 
 static int oplus_chg_psy_cb(struct notifier_block *nb, unsigned long event, void *ptr)
@@ -344,6 +365,8 @@ static ssize_t bat_##_name##_show(struct device *d, struct device_attribute *a, 
 { \
 	int v; \
 	mutex_lock(&g_chg.lock); \
+	if (!g_chg.bat_valid) \
+		oplus_chg_refresh_locked(); \
 	v = g_chg._field; \
 	mutex_unlock(&g_chg.lock); \
 	return sysfs_emit(buf, "%d\n", v); \
@@ -518,6 +541,13 @@ static int __init oplus_chg_sapphire_init(void)
 	g_chg.last_applied_ua = -1;
 	g_chg.bat_auth = 1;
 	g_chg.bat_soh = 100;
+	/* Safe placeholders until qcom-qpnp-qg/qpnp-smb5 deliver first valid sample */
+	g_chg.bat_present = 1;
+	g_chg.bat_capacity = 50;
+	g_chg.bat_voltage_mv = 3800;
+	g_chg.bat_temp = 250;
+	g_chg.bat_valid = false;
+	g_chg.init_retries = 30;
 	g_chg.readonly_mode = oplus_is_recovery_mode() || oplus_is_charger_mode();
 	INIT_DELAYED_WORK(&g_chg.poll_work, oplus_chg_poll_fn);
 
