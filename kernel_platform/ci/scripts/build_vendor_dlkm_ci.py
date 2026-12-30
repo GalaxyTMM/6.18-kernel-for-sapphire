@@ -61,6 +61,8 @@ def main():
             for fn in sorted(fs):
                 if not fn.endswith(".ko") or is_test_module(fn):
                     continue
+                if fn in {"qcom-dload-mode.ko", "qcom_dload_mode.ko", "qcom_va_minidump.ko"}:
+                    continue
                 n = norm_name(fn)
                 if label == "out-gki":
                     if n in EXCLUDE_GKI_MODS or NON_KHAJE_SOC_RE.match(fn):
@@ -148,7 +150,7 @@ def main():
         if f.endswith(".ko"):
             visit(f)
 
-    blocklist = {"msm_sysstats.ko"}
+    blocklist = {"msm_sysstats.ko", "qcom-dload-mode.ko", "qcom_dload_mode.ko", "qcom_va_minidump.ko"}
     blk_path = os.path.join(mod_dir, "modules.blocklist")
     if os.path.exists(blk_path):
         with open(blk_path) as bf:

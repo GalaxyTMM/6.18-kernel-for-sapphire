@@ -50,7 +50,7 @@
 #include "qtee_shmbridge_internal.h"
 #include "lcp-ppddr-internal.h"
 
-static bool download_mode = IS_ENABLED(CONFIG_QCOM_SCM_DOWNLOAD_MODE_DEFAULT);
+static bool download_mode;
 module_param(download_mode, bool, 0);
 
 static unsigned int pas_shutdown_retry_delay_ms = 5000;
@@ -640,6 +640,12 @@ void qcom_scm_set_download_mode(enum qcom_download_mode mode)
 {
 	int ret = 0;
 	struct device *dev = __scm ? __scm->dev : NULL;
+
+	if (mode != QCOM_DOWNLOAD_NODUMP) {
+		dev_warn(dev, "anti-EDL: forcing download mode off (requested 0x%x)\n",
+			 mode);
+		mode = QCOM_DOWNLOAD_NODUMP;
+	}
 
 	if (__scm && __scm->dload_mode_addr) {
 		ret = qcom_scm_io_writel(__scm->dload_mode_addr, mode);
@@ -3522,24 +3528,13 @@ static int qcom_scm_probe(struct platform_device *pdev)
 	scm->restart_nb.priority = 130;
 	register_restart_handler(&scm->restart_nb);
 
-	if (scm->dload_mode_addr &&
-	    IS_ERR(platform_device_register_data(&pdev->dev, "qcom-dload-mode",
-						 PLATFORM_DEVID_NONE, NULL, 0)))
-		dev_err(&pdev->dev, "failed to register qcom dload device\n");
-
 	/*
-	 * If requested enable "download mode", from this point on warmboot
-	 * will cause the boot stages to enter download mode, unless
-	 * disabled below by a clean shutdown/reboot.
+	 * Anti-EDL: always clear any stale download-mode cookie left by the
+	 * bootloader or a previous crash and disable SDI unconditionally.
 	 */
-	if (download_mode)
-		qcom_scm_set_download_mode(QCOM_DOWNLOAD_FULLDUMP);
-
-	/*
-	 * Disable SDI if indicated by DT that it is enabled by default.
-	 */
-	if (of_property_read_bool(pdev->dev.of_node, "qcom,sdi-enabled"))
-		qcom_scm_disable_sdi();
+	download_mode = false;
+	qcom_scm_set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	qcom_scm_disable_sdi();
 
 	ret = of_reserved_mem_device_init(__scm->dev);
 	if (ret && ret != -ENODEV)
@@ -3582,9 +3577,8 @@ static void qcom_scm_shutdown(struct platform_device *pdev)
 	idr_destroy(&__scm->waitq.idr);
 	qcom_scm_disable_sdi();
 	qcom_scm_halt_spmi_pmic_arbiter();
-	/* Clean shutdown, disable download mode to allow normal restart */
-	if (download_mode)
-		qcom_scm_set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	/* Always clear download mode on shutdown/reboot (anti-EDL). */
+	qcom_scm_set_download_mode(QCOM_DOWNLOAD_NODUMP);
 }
 
 static const struct of_device_id qcom_scm_dt_match[] = {

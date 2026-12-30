@@ -284,7 +284,9 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable SCSI_UFSHCD \
   --enable PSTORE \
   --enable PSTORE_RAM \
-  --enable PSTORE_CONSOLE
+  --enable PSTORE_CONSOLE \
+  --set-val PANIC_TIMEOUT 3 \
+  --set-val MAGIC_SYSRQ_DEFAULT_ENABLE 0x0
 
 # Stage 3: Safe optimization & debug bloat removal (keeps KSU, SUSFS, BTF/BPF, KPROBES, PSTORE, SELINUX)
 # Keep SLUB_DEBUG (with SLUB_DEBUG_ON=n), ARM64_MTE, and ARM64_SVE enabled so core struct layouts
@@ -388,6 +390,7 @@ REQUIRED_CFGS=(
   CONFIG_SCSI_UFSHCD
   CONFIG_PSTORE
   CONFIG_PSTORE_RAM
+  CONFIG_PSTORE_CONSOLE
   CONFIG_SECURITY_SELINUX
   CONFIG_BPF_SYSCALL
   CONFIG_SLUB_DEBUG
@@ -457,6 +460,11 @@ EXPECTED_KREL="${KV}${LOCALVERSION}"
 fi
 
 if [ "$STAGE" = "gki" ]; then
+  echo "=== Anti-EDL Safety Gate (GKI stage) ==="
+  python3 "$SCRIPTS/anti_edl_gate.py" \
+    --ws-root "$WS_ROOT" \
+    --config "$OUT/.config" \
+    --image "$OUT/arch/arm64/boot/Image"
   echo "=== Pruning intermediate GKI objects for Stage 2 handoff ==="
   rm -f "$OUT/vmlinux.o" "$OUT/vmlinux.unstripped" "$OUT"/.tmp_vmlinux*
   find "$OUT" -mindepth 2 -type f \

@@ -45,6 +45,11 @@ static int sapphire_reboot_reason_notify(struct notifier_block *nb,
 	} else if (cmd && !strcmp(cmd, "keys clear")) {
 		imem = 0x7766550a;
 		pon = PON_RESTART_REASON_KEYS_CLEAR;
+	} else if (cmd && (!strncmp(cmd, "edl", 3) || !strncmp(cmd, "download", 8))) {
+		pr_emerg("sapphire_reboot_reason: blocking '%s' request -> normal reboot (anti-EDL)\n",
+			 cmd);
+		imem = 0x77665501;
+		pon = PON_RESTART_REASON_UNKNOWN;
 	}
 
 	if (pon != PON_RESTART_REASON_UNKNOWN) {

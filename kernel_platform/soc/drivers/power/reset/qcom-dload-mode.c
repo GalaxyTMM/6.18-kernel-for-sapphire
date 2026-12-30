@@ -37,55 +37,27 @@ struct qcom_dload {
 
 #define QCOM_DOWNLOAD_BOTHDUMP (QCOM_DOWNLOAD_FULLDUMP | QCOM_DOWNLOAD_MINIDUMP)
 
-static int enable_dump =
-	IS_ENABLED(CONFIG_POWER_RESET_QCOM_DOWNLOAD_MODE_DEFAULT);
+static int enable_dump;
 static enum qcom_download_mode current_download_mode = QCOM_DOWNLOAD_NODUMP;
-static enum qcom_download_mode dump_mode = QCOM_DOWNLOAD_FULLDUMP;
+static enum qcom_download_mode dump_mode = QCOM_DOWNLOAD_NODUMP;
 
 static int set_download_mode(enum qcom_download_mode mode)
 {
-	if ((mode & QCOM_DOWNLOAD_MINIDUMP) && !msm_minidump_enabled()) {
-		mode &= ~QCOM_DOWNLOAD_MINIDUMP;
-		pr_warn("Minidump not enabled.\n");
-		if (!mode)
-			return -ENODEV;
-	}
-	current_download_mode = mode;
-	qcom_scm_set_download_mode(mode);
+	if (mode != QCOM_DOWNLOAD_NODUMP)
+		pr_warn("qcom-dload-mode: blocking request for download mode 0x%x (anti-EDL)\n",
+			mode);
+	current_download_mode = QCOM_DOWNLOAD_NODUMP;
+	qcom_scm_set_download_mode(QCOM_DOWNLOAD_NODUMP);
 	return 0;
-}
-
-static int set_dump_mode(enum qcom_download_mode mode)
-{
-	int ret = 0, temp;
-
-	if (enable_dump) {
-		ret = set_download_mode(mode);
-		if (likely(!ret))
-			dump_mode = qcom_scm_get_download_mode(&temp) ? dump_mode : temp;
-	} else
-		dump_mode = mode;
-
-	if (dump_mode != mode)
-		pr_err("Requested dload mode is not set\n");
-
-	return ret;
 }
 
 static void msm_enable_dump_mode(bool enable)
 {
-	if (enable)
-		set_download_mode(dump_mode);
-	else
-		set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	(void)enable;
+	enable_dump = 0;
+	set_download_mode(QCOM_DOWNLOAD_NODUMP);
 }
 
-static void set_download_dest(struct qcom_dload *poweroff,
-			      enum qcom_download_dest dest)
-{
-	if (poweroff->dload_dest_addr)
-		__raw_writel(dest, poweroff->dload_dest_addr);
-}
 static enum qcom_download_dest get_download_dest(struct qcom_dload *poweroff)
 {
 	if (poweroff->dload_dest_addr)
@@ -97,19 +69,13 @@ static enum qcom_download_dest get_download_dest(struct qcom_dload *poweroff)
 static int param_set_download_mode(const char *val,
 		const struct kernel_param *kp)
 {
-	int ret;
-
-	/* update enable_dump according to user input */
-	ret = param_set_int(val, kp);
-	if (ret)
-		return ret;
-
-	msm_enable_dump_mode(true);
-
+	pr_warn("qcom-dload-mode: download_mode parameter is locked off (anti-EDL)\n");
+	enable_dump = 0;
+	msm_enable_dump_mode(false);
 	return 0;
 }
 module_param_call(download_mode, param_set_download_mode, param_get_int,
-			&enable_dump, 0644);
+			&enable_dump, 0444);
 
 /* interface for exporting attributes */
 struct reset_attribute {
@@ -171,24 +137,8 @@ static ssize_t emmc_dload_store(struct kobject *kobj,
 				struct attribute *this,
 				const char *buf, size_t count)
 {
-	int ret;
-	bool enabled;
-	struct qcom_dload *poweroff = to_qcom_dload(kobj);
-
-	if (!poweroff->dload_dest_addr)
-		return -ENODEV;
-
-	ret = kstrtobool(buf, &enabled);
-
-	if (ret < 0)
-		return ret;
-
-	if (enabled)
-		set_download_dest(poweroff, QCOM_DOWNLOAD_DEST_EMMC);
-	else
-		set_download_dest(poweroff, QCOM_DOWNLOAD_DEST_QPST);
-
-	return count;
+	pr_warn("qcom-dload-mode: refusing emmc_dload write (anti-EDL)\n");
+	return -EPERM;
 }
 static struct reset_attribute attr_emmc_dload = __ATTR_RW(emmc_dload);
 
@@ -218,21 +168,8 @@ static ssize_t dload_mode_store(struct kobject *kobj,
 				struct attribute *this,
 				const char *buf, size_t count)
 {
-	enum qcom_download_mode mode;
-
-	if (sysfs_streq(buf, "full"))
-		mode = QCOM_DOWNLOAD_FULLDUMP;
-	else if (sysfs_streq(buf, "mini"))
-		mode = QCOM_DOWNLOAD_MINIDUMP;
-	else if (sysfs_streq(buf, "both"))
-		mode = QCOM_DOWNLOAD_BOTHDUMP;
-	else {
-		pr_err("Invalid dump mode request...\n");
-		pr_err("Supported dumps: 'full', 'mini', or 'both'\n");
-		return -EINVAL;
-	}
-
-	return set_dump_mode(mode) ? : count;
+	pr_warn("qcom-dload-mode: refusing dload_mode write (anti-EDL)\n");
+	return -EPERM;
 }
 static struct reset_attribute attr_dload_mode = __ATTR_RW(dload_mode);
 
@@ -251,8 +188,8 @@ static int qcom_dload_panic(struct notifier_block *this, unsigned long event,
 	struct qcom_dload *poweroff = container_of(this, struct qcom_dload,
 						     panic_nb);
 	poweroff->in_panic = true;
-	if (enable_dump)
-		msm_enable_dump_mode(true);
+	set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	qcom_scm_disable_sdi();
 	return NOTIFY_OK;
 }
 
@@ -260,18 +197,13 @@ static int qcom_dload_reboot(struct notifier_block *this, unsigned long event,
 			      void *ptr)
 {
 	char *cmd = ptr;
-	struct qcom_dload *poweroff = container_of(this, struct qcom_dload,
-						     reboot_nb);
 
-	/* Clean shutdown, disable dump mode to allow normal restart */
-	if (!poweroff->in_panic)
-		set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	/* Always clear download mode on reboot (anti-EDL). */
+	set_download_mode(QCOM_DOWNLOAD_NODUMP);
+	qcom_scm_disable_sdi();
 
 	if (cmd && !strcmp(cmd, "edl"))
-		set_download_mode(QCOM_DOWNLOAD_EDL);
-
-	if (current_download_mode != QCOM_DOWNLOAD_NODUMP)
-		reboot_mode = REBOOT_WARM;
+		pr_emerg("qcom-dload-mode: blocking EDL reboot request (anti-EDL)\n");
 
 	return NOTIFY_OK;
 }
@@ -297,9 +229,6 @@ static int qcom_dload_probe(struct platform_device *pdev)
 	struct qcom_dload *poweroff;
 	int ret, temp;
 
-	if (IS_ENABLED(CONFIG_QCOM_MINIDUMP) && !msm_minidump_enabled())
-		return -EPROBE_DEFER;
-
 	poweroff = devm_kzalloc(&pdev->dev, sizeof(*poweroff), GFP_KERNEL);
 	if (!poweroff)
 		return -ENOMEM;
@@ -320,12 +249,11 @@ static int qcom_dload_probe(struct platform_device *pdev)
 	}
 
 	poweroff->dload_dest_addr = map_prop_mem("qcom,msm-imem-dload-type");
-	msm_enable_dump_mode(enable_dump);
-	dump_mode = qcom_scm_get_download_mode(&temp) ? dump_mode : temp;
-	pr_info("%s: Current dump mode: 0x%x\n", __func__, dump_mode);
-
-	if (!enable_dump)
-		qcom_scm_disable_sdi();
+	enable_dump = 0;
+	msm_enable_dump_mode(false);
+	qcom_scm_disable_sdi();
+	dump_mode = qcom_scm_get_download_mode(&temp) ? QCOM_DOWNLOAD_NODUMP : temp;
+	pr_info("%s: Anti-EDL enforced, dump mode: 0x%x\n", __func__, dump_mode);
 
 	poweroff->panic_nb.notifier_call = qcom_dload_panic;
 	poweroff->panic_nb.priority = INT_MAX;

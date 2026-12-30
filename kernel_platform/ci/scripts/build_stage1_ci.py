@@ -54,7 +54,7 @@ def main():
         if extra not in rec_list:
             rec_list.append(extra)
 
-    blocklist = {"msm_sysstats.ko"}
+    blocklist = {"msm_sysstats.ko", "qcom-dload-mode.ko", "qcom_dload_mode.ko", "qcom_va_minidump.ko"}
     candidates = {}
     for src_dir in [args.payload, args.soc, args.tpmods, args.kout]:
         for r, _ds, fs in os.walk(src_dir):

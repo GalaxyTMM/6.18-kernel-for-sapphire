@@ -92,7 +92,7 @@ $K M=$OM modules \
 cp -f $X/*.ko $A/*.ko $C/camera.ko "$PAYLOAD/"
 find $OM -name '*.ko' -exec cp -f {} "$PAYLOAD/" \;
 find $AU $I -name '*.ko' -exec cp -f {} "$PAYLOAD/" \;
-rm -f "$PAYLOAD/msm_poweroff.ko"
+rm -f "$PAYLOAD/msm_poweroff.ko" "$PAYLOAD/qcom-dload-mode.ko" "$PAYLOAD/qcom_va_minidump.ko"
 for k in "$PAYLOAD"/*.ko; do
   vm=$(modinfo -F vermagic "$k" 2>/dev/null || true)
   [ "${vm%% *}" = "$(cat $OUT/include/config/kernel.release)" ] || { echo "FAIL vermagic $k: $vm" >&2; exit 1; }
@@ -102,7 +102,7 @@ step "stage 1 (vendor_boot) + vendor_dlkm"
 W=$WS_ROOT/out-sapphire; rm -rf "$W"; mkdir -p "$W"
 AS=$W/assets; cp -a "$ASSETS" "$AS"
 for l in "$AS/stage1_modules.load" "$AS/stage1_modules.load.recovery"; do
-  grep -vxE "onewire_gpio.ko|batt-ds28e16.ko" "$l" > "$l.t"; mv "$l.t" "$l"
+  grep -vxE "onewire_gpio.ko|batt-ds28e16.ko|qcom-dload-mode.ko|qcom_va_minidump.ko" "$l" > "$l.t"; mv "$l.t" "$l"
 done
 for om in oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_uxmem_opt.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko; do
   grep -qxF "$om" "$AS/stage1_modules.load" || echo "$om" >> "$AS/stage1_modules.load"
@@ -146,6 +146,13 @@ for meta in modules.load modules.dep modules.alias modules.softdep; do
 done
 printf '%s\n' zsmalloc.ko zram.ko oplus_bsp_sched_assist.ko oplus_bsp_zram_opt.ko oplus_bsp_uxmem_opt.ko oplus_bsp_dynamic_readahead.ko oplus_bsp_hybridswap_zram.ko horae_shell_temp.ko mi_thermal_interface.ko > "$OM_TMP/modules.load"
 tar -czf "$OM_BUNDLE" -C "$OM_TMP" .
+echo "=== Anti-EDL Safety Gate (full stage) ==="
+python3 "$CI_ROOT/scripts/anti_edl_gate.py" \
+  --ws-root "$WS_ROOT" \
+  --config "$OUT/.config" \
+  --image "$OUT/arch/arm64/boot/Image" \
+  --stage1-tar "$W/stage1_modules.tar.gz" \
+  --vdlkm-img "$W/vendor_dlkm.img"
 ZIP="FirstKernel-${KREL%%-*}-${VL}-sapphire-$(date -u +%Y%m%d).zip"
 rm -f "$OUTD/$ZIP"; (cd "$AK" && zip -qr9 "$OUTD/$ZIP" . -x '*.git*')
 (cd "$OUTD" && sha256sum "$ZIP" | tee -a SHA256SUMS)

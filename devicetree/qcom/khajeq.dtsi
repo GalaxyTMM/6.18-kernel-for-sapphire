@@ -15,7 +15,7 @@
 
 	/delete-node/ chosen;
 	chosen {
-		bootargs = "rcupdate.rcu_expedited=1 rcu_nocbs=0-3 kpti=off nr_cpus=4";
+		bootargs = "rcupdate.rcu_expedited=1 rcu_nocbs=0-3 kpti=off nr_cpus=4 qcom_scm.download_mode=0 qcom_dload_mode.download_mode=0 clk_ignore_unused pd_ignore_unused panic=3";
 	};
 };
 

@@ -185,11 +185,8 @@ EXPORT_SYMBOL_GPL(msm_minidump_clear_headers);
 
 bool msm_minidump_enabled(void)
 {
-	bool ret = false;
-	if (md_core.ops)
-		ret = md_core.ops->md_enable();
-
-	return ret;
+	/* Anti-EDL: keep minidump ABI symbols exported but disable dumps. */
+	return false;
 }
 EXPORT_SYMBOL_GPL(msm_minidump_enabled);
 

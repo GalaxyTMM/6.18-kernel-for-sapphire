@@ -553,6 +553,13 @@ static void qcom_scm_set_download_mode(u32 dload_mode)
 {
 	int ret = 0;
 
+	if (dload_mode != QCOM_DLOAD_NODUMP) {
+		dev_warn(__scm->dev,
+			 "anti-EDL: forcing download mode off (requested 0x%x)\n",
+			 dload_mode);
+		dload_mode = QCOM_DLOAD_NODUMP;
+	}
+
 	if (__scm->dload_mode_addr) {
 		ret = qcom_scm_io_rmw(__scm->dload_mode_addr, QCOM_DLOAD_MASK,
 				      FIELD_PREP(QCOM_DLOAD_MASK, dload_mode));
@@ -2406,25 +2413,11 @@ static int get_download_mode(char *buffer, const struct kernel_param *kp)
 
 static int set_download_mode(const char *val, const struct kernel_param *kp)
 {
-	bool tmp;
-	int ret;
-
-	ret = sysfs_match_string(download_mode_name, val);
-	if (ret < 0) {
-		ret = kstrtobool(val, &tmp);
-		if (ret < 0) {
-			pr_err("qcom_scm: err: %d\n", ret);
-			return ret;
-		}
-
-		ret = tmp ? 1 : 0;
-	}
-
-	download_mode = ret;
+	pr_warn("qcom_scm: download_mode is locked off (anti-EDL)\n");
+	download_mode = QCOM_DLOAD_NODUMP;
 	if (__scm)
-		qcom_scm_set_download_mode(download_mode);
-
-	return 0;
+		qcom_scm_set_download_mode(QCOM_DLOAD_NODUMP);
+	return -EPERM;
 }
 
 static const struct kernel_param_ops download_mode_param_ops = {
@@ -2432,7 +2425,7 @@ static const struct kernel_param_ops download_mode_param_ops = {
 	.set = set_download_mode,
 };
 
-module_param_cb(download_mode, &download_mode_param_ops, NULL, 0644);
+module_param_cb(download_mode, &download_mode_param_ops, NULL, 0444);
 MODULE_PARM_DESC(download_mode, "download mode: off/0/N for no dump mode, full/on/1/Y for full dump mode, mini for minidump mode and full,mini for both full and minidump mode together are acceptable values");
 
 static int qcom_scm_probe(struct platform_device *pdev)
@@ -2544,17 +2537,12 @@ static int qcom_scm_probe(struct platform_device *pdev)
 	__get_convention();
 
 	/*
-	 * If "download mode" is requested, from this point on warmboot
-	 * will cause the boot stages to enter download mode, unless
-	 * disabled below by a clean shutdown/reboot.
+	 * Anti-EDL: always clear any stale download-mode cookie and disable
+	 * SDI unconditionally at probe time.
 	 */
-	qcom_scm_set_download_mode(download_mode);
-
-	/*
-	 * Disable SDI if indicated by DT that it is enabled by default.
-	 */
-	if (of_property_read_bool(pdev->dev.of_node, "qcom,sdi-enabled") || !download_mode)
-		qcom_scm_disable_sdi();
+	download_mode = QCOM_DLOAD_NODUMP;
+	qcom_scm_set_download_mode(QCOM_DLOAD_NODUMP);
+	qcom_scm_disable_sdi();
 
 	/*
 	 * Initialize the QSEECOM interface.
@@ -2581,7 +2569,8 @@ err_rmem:
 
 static void qcom_scm_shutdown(struct platform_device *pdev)
 {
-	/* Clean shutdown, disable download mode to allow normal restart */
+	/* Clean shutdown, disable download mode and SDI to allow normal restart */
+	qcom_scm_disable_sdi();
 	qcom_scm_set_download_mode(QCOM_DLOAD_NODUMP);
 }
 

@@ -53,6 +53,7 @@ jobs:
           path: ws
           sparse-checkout: |
             .github
+            devicetree
             kernel_platform/common
             kernel_platform/soc
             kernel_platform/qcom-modules
@@ -78,6 +79,12 @@ jobs:
           bash ws/kernel_platform/ci/scripts/build_sapphire_ci.sh
           tar -I 'zstd -3 -T0' -C ws/kernel_platform -cf out-gki.tar.zst out-gki
           ls -lh out-gki.tar.zst
+      - name: Anti-EDL Safety Gate (GKI)
+        run: |
+          python3 ws/kernel_platform/ci/scripts/anti_edl_gate.py \
+            --ws-root ws/kernel_platform \
+            --config ws/kernel_platform/out-gki/.config \
+            --image ws/kernel_platform/out-gki/arch/arm64/boot/Image
       - uses: actions/upload-artifact@v4
         with:
           name: out-gki-${{ matrix.variant }}
@@ -98,6 +105,7 @@ jobs:
           path: ws
           sparse-checkout: |
             .github
+            devicetree
             kernel_platform/common
             kernel_platform/soc
             kernel_platform/qcom-modules
@@ -126,6 +134,14 @@ jobs:
           export KBUILD_TOOLS_BIN="$PWD/prebuilts/kbt/linux_musl-x86/bin"
           export MAKE43_BIN="$PWD/prebuilts/make43/bin"
           bash ws/kernel_platform/ci/scripts/build_sapphire_ci.sh
+      - name: Anti-EDL Safety Gate (Release)
+        run: |
+          python3 ws/kernel_platform/ci/scripts/anti_edl_gate.py \
+            --ws-root ws/kernel_platform \
+            --config ws/kernel_platform/out-gki/.config \
+            --image ws/kernel_platform/out-gki/arch/arm64/boot/Image \
+            --stage1-tar ws/kernel_platform/out-sapphire/stage1_modules.tar.gz \
+            --vdlkm-img ws/kernel_platform/out-sapphire/vendor_dlkm.img
       - uses: actions/upload-artifact@v4
         with:
           name: FirstKernel-6.18-${{ matrix.variant }}-sapphire

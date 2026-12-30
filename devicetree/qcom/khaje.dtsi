@@ -591,7 +591,7 @@
 	};
 
 	chosen {
-		bootargs = "lpm_levels.sleep_disabled=1 console=ttyMSM0,115200n8 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=2048 loop.max_part=7 cpufreq.default_governor=performance rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=off export_pmu_events movable_node ftrace_dump_on_oops ssbd=force-off disable_dma32=on cgroup.memory=nokmem,nosocket panic=5";
+		bootargs = "lpm_levels.sleep_disabled=1 console=ttyMSM0,115200n8 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=2048 loop.max_part=7 cpufreq.default_governor=performance rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=off export_pmu_events movable_node ssbd=force-off disable_dma32=on cgroup.memory=nokmem,nosocket qcom_scm.download_mode=0 qcom_dload_mode.download_mode=0 clk_ignore_unused pd_ignore_unused panic=3";
 	};
 
 	soc: soc { };
@@ -2996,21 +2996,23 @@
 
 	dload_mode {
 		compatible = "qcom,dload-mode";
+		status = "disabled";
 	};
 
 	microdump_modem {
 		compatible = "qcom,microdump_modem";
+		status = "disabled";
 	};
 
 	mini_dump_mode {
 		compatible = "qcom,minidump";
-		status = "ok";
+		status = "disabled";
 	};
 
 	va_mini_dump {
 		compatible = "qcom,va-minidump";
 		memory-region = <&va_md_mem>;
-		status = "ok";
+		status = "disabled";
 	};
 
 	tcsr_mutex_block: syscon@00340000 {

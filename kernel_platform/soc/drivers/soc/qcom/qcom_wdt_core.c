@@ -273,10 +273,12 @@ EXPORT_SYMBOL(qcom_wdt_pet_resume);
 static void qcom_wdt_reset_on_oops(struct msm_watchdog_data *wdog_dd,
 			int timeout)
 {
+	int safe_timeout = timeout > 0 ? timeout : 3;
+
 	wdog_dd->ops->reset_wdt(wdog_dd);
-	wdog_dd->ops->set_bark_time((timeout + 10) * 1000,
+	wdog_dd->ops->set_bark_time((safe_timeout + 10) * 1000,
 					wdog_dd);
-	wdog_dd->ops->set_bite_time((timeout + 10) * 1000,
+	wdog_dd->ops->set_bite_time((safe_timeout + 10) * 1000,
 					wdog_dd);
 }
 
@@ -741,11 +743,13 @@ static irqreturn_t qcom_wdt_bark_handler(int irq, void *dev_id)
 	/* donelle@BSP, print online cpu */
 	oplus_dump_cpu_online_smp_call();
 	oplus_dump_wdog_cpu(wdog_dd->watchdog_task);
-	/* donelle@BSP,  delete trigger wdog bite, panic will trigger wdog if in dload mode*/
-	panic("Handle a watchdog bite! - Falling back to kernel panic!");
-#else
-	qcom_wdt_trigger_bite();
 #endif
+	/*
+	 * Anti-EDL: route watchdog bark through panic() so pstore/ramoops
+	 * flushes and emergency_restart() performs a clean PSCI/PS_HOLD reboot
+	 * instead of a raw HW bite into SDI/9008.
+	 */
+	panic("Handle a watchdog bite! - Falling back to kernel panic!");
 
 	return IRQ_HANDLED;
 }
