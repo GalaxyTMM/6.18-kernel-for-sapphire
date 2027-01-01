@@ -410,12 +410,10 @@ static int ovnet_unregister_dev(struct net_device *dev)
 	logk("ovnet_unregister_dev .... %s, bind if %u", dev->name, private->bind_if);
 	if (private->bind_dev) {
 		logk("unregister net hook! %s", private->bind_dev->name);
-		rcu_read_lock();
 		nf_unregister_net_hook(&init_net, &private->nf_ops);
 		memset(&private->nf_ops, 0, sizeof(private->nf_ops));
 		dev_put(private->bind_dev);
 		private->bind_dev = NULL;
-		rcu_read_unlock();
 	} else {
 		logk("bind_dev is null!");
 	}

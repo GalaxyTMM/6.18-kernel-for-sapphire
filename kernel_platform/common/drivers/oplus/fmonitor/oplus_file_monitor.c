@@ -13,6 +13,7 @@
 #include <linux/version.h>
 #include <linux/proc_fs.h>
 #include <linux/atomic.h>
+#include <linux/spinlock.h>
 #include <linux/f2fs_fs.h>
 #include <linux/sched.h>
 #include <linux/pid.h>
@@ -62,25 +63,31 @@ static char pfliter_back[512] = {0};
 static char remove_buf[1024] = {0};
 static int g_unlink_switch = 0;
 static int rlen = 0;
+static DEFINE_SPINLOCK(fmonitor_lock);
 #define FILE_MONITOR_LOG_TAG "[file_monitor]"
 
 static ssize_t remove_proc_write(struct file *file, const char __user *buf,
 		size_t count, loff_t *off)
 {
-	memset(remove_buf, 0, sizeof(remove_buf));
+	unsigned long flags;
+	char tmp[sizeof(remove_buf)];
 
-	if (count > sizeof(remove_buf) - 1) {
-		count = sizeof(remove_buf) - 1;
-	}
+	memset(tmp, 0, sizeof(tmp));
+	if (count > sizeof(tmp) - 1)
+		count = sizeof(tmp) - 1;
 
-	if (copy_from_user(remove_buf, buf, count)) {
+	if (copy_from_user(tmp, buf, count)) {
 		pr_err(FILE_MONITOR_LOG_TAG "%s: read proc input error.\n", __func__);
-		return count;
+		return -EFAULT;
 	}
 
-	if (count > 0) {
-		remove_buf[count-1] = '\0';
-	}
+	if (count > 0)
+		tmp[count - 1] = '\0';
+
+	spin_lock_irqsave(&fmonitor_lock, flags);
+	memcpy(remove_buf, tmp, sizeof(remove_buf));
+	rlen = strlen(remove_buf);
+	spin_unlock_irqrestore(&fmonitor_lock, flags);
 
 	return count;
 }
@@ -88,7 +95,15 @@ static ssize_t remove_proc_write(struct file *file, const char __user *buf,
 static ssize_t remove_proc_read(struct file *file, char __user *buf,
 		size_t count, loff_t *ppos)
 {
-	return simple_read_from_buffer(buf, count, ppos, remove_buf, strlen(remove_buf));
+	char tmp[sizeof(remove_buf)];
+	unsigned long flags;
+	size_t len;
+
+	spin_lock_irqsave(&fmonitor_lock, flags);
+	len = strscpy(tmp, remove_buf, sizeof(tmp));
+	spin_unlock_irqrestore(&fmonitor_lock, flags);
+
+	return simple_read_from_buffer(buf, count, ppos, tmp, len);
 }
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
@@ -247,6 +262,9 @@ static void cb_f2fs_unlink_enter(void *ignore, struct inode *dir,
 										inode);
 	if(strlen(pfliter_front)) {
 		if(strstr(path, pfliter_front) && strstr(path, pfliter_back)) {
+			unsigned long flags;
+
+			spin_lock_irqsave(&fmonitor_lock, flags);
 			rlen = strlen(remove_buf);
 			if (rlen >= sizeof(remove_buf) - 1) {
 				memset(remove_buf, 0, sizeof(remove_buf));
@@ -256,10 +274,15 @@ static void cb_f2fs_unlink_enter(void *ignore, struct inode *dir,
 			if (!file)
 				file = path;
 			written = snprintf(remove_buf + rlen, sizeof(remove_buf) - rlen - 1, "F:%s T:%s \n", file, current->comm);
-			rlen += written;
+			if (written > 0)
+				rlen = min_t(int, rlen + written, sizeof(remove_buf) - 1);
+			spin_unlock_irqrestore(&fmonitor_lock, flags);
 		}
 	} else {
 		if(strstr(path, pfliter_buf)) {
+			unsigned long flags;
+
+			spin_lock_irqsave(&fmonitor_lock, flags);
 			rlen = strlen(remove_buf);
 			if (rlen >= sizeof(remove_buf) - 1) {
 				memset(remove_buf, 0, sizeof(remove_buf));
@@ -269,7 +292,9 @@ static void cb_f2fs_unlink_enter(void *ignore, struct inode *dir,
 			if (!file)
 				file = path;
 			written = snprintf(remove_buf + rlen, sizeof(remove_buf) - rlen - 1, "F:%s T:%s \n", file, current->comm);
-			rlen += written;
+			if (written > 0)
+				rlen = min_t(int, rlen + written, sizeof(remove_buf) - 1);
+			spin_unlock_irqrestore(&fmonitor_lock, flags);
 		}
 	}
 };
@@ -345,7 +370,9 @@ static void __exit file_monitor_exit(void)
 	remove_proc_entry("remove_event", file_monitor_procfs);
 	remove_proc_entry("unlink_switch", file_monitor_procfs);
 	remove_proc_entry("file_monitor", oplus_storage_procfs);
+#if !IS_ENABLED(CONFIG_OPLUS_STORAGE)
 	remove_proc_entry("oplus_storage", NULL);
+#endif
 
 	f2fs_unregister_tracepoint_probes();
 }

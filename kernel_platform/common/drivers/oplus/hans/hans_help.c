@@ -197,11 +197,20 @@ void binder_alloc_handler(void *data, size_t size, size_t *free_async_space, int
 	if (is_async
 		&& (alloc->free_async_space < 3 * (size + sizeof(struct binder_buffer))
 		|| (alloc->free_async_space < 100*1024))) {
+		pid_t tgid = -1;
+		uid_t uid = 0;
+		bool frozen = false;
+
 		rcu_read_lock();
 		p = find_task_by_vpid(alloc->pid);
-		rcu_read_unlock();
 		if (p != NULL && is_frozen_tg(p)) {
-			hans_report(ASYNC_BINDER, task_tgid_nr(current), task_uid(current).val, task_tgid_nr(p), task_uid(p).val, "free_buffer_full", -1);
+			frozen = true;
+			tgid = task_tgid_nr(p);
+			uid = task_uid(p).val;
+		}
+		rcu_read_unlock();
+		if (frozen) {
+			hans_report(ASYNC_BINDER, task_tgid_nr(current), task_uid(current).val, tgid, uid, "free_buffer_full", -1);
 		}
 	}
 }
@@ -216,11 +225,20 @@ void binder_alloc_handler(void *data, size_t size, struct binder_alloc *alloc, i
 	if (is_async
 		&& (alloc->free_async_space < 3 * (size + sizeof(struct binder_buffer))
 		|| (alloc->free_async_space < 100*1024))) {
+		pid_t tgid = -1;
+		uid_t uid = 0;
+		bool frozen = false;
+
 		rcu_read_lock();
 		p = find_task_by_vpid(alloc->pid);
-		rcu_read_unlock();
 		if (p != NULL && is_frozen_tg(p)) {
-			hans_report(ASYNC_BINDER, task_tgid_nr(current), task_uid(current).val, task_tgid_nr(p), task_uid(p).val, "free_buffer_full", -1);
+			frozen = true;
+			tgid = task_tgid_nr(p);
+			uid = task_uid(p).val;
+		}
+		rcu_read_unlock();
+		if (frozen) {
+			hans_report(ASYNC_BINDER, task_tgid_nr(current), task_uid(current).val, tgid, uid, "free_buffer_full", -1);
 		}
 	}
 }
@@ -367,7 +385,7 @@ void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_ty
 				spin_lock(&btrans->lock);
 				get_uid_pid(&from_pid, &from_uid, &to_pid, &to_uid, btrans);
 				need_reply = (int)(!(btrans->flags & TF_ONE_WAY));
-				if (btrans->to_thread != NULL && btrans->to_thread == thread && (!(btrans->flags & TF_ONE_WAY))) {
+				if (btrans->to_thread == NULL && (!(btrans->flags & TF_ONE_WAY))) {
 					spin_unlock(&btrans->lock);
 					if (from_uid != to_uid) {
 						binder_inner_proc_unlock(proc);
@@ -482,6 +500,9 @@ static void hans_check_uid_proc_status(struct binder_proc *proc,
 void hans_check_frozen_transcation(uid_t uid, enum message_type type, int check_type)
 {
 	struct binder_proc *proc;
+
+	if (!binder_procs || !binder_procs_lock)
+		return;
 
 	mutex_lock(binder_procs_lock);
 	hlist_for_each_entry(proc, binder_procs, proc_node) {
