@@ -76,7 +76,7 @@ static void goodix_fb_state_chg_callback(enum panel_event_notifier_tag notifier_
 			 * "FP_NETLINK_SCREEN_ON!" on blank (labels swapped);
 			 * the netlink commands themselves are correct.
 			 */
-			pr_err("%s FP_NETLINK_SCREEN_ON!", __func__);
+			pr_debug("%s FP_NETLINK_SCREEN_ON!", __func__);
 		}
 		break;
 	case DRM_PANEL_EVENT_BLANK:
@@ -84,7 +84,7 @@ static void goodix_fb_state_chg_callback(enum panel_event_notifier_tag notifier_
 			fp_dev->fb_black = 1;
 			fp_dev->wait_finger_down = true;
 			fp_netlink_send(fp_dev, FP_NETLINK_SCREEN_OFF);
-			pr_err("%s FP_NETLINK_SCREEN_off!", __func__);
+			pr_debug("%s FP_NETLINK_SCREEN_off!", __func__);
 		}
 		break;
 	default:

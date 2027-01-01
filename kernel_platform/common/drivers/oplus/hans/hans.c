@@ -171,10 +171,18 @@ static int hans_handler(struct sk_buff *skb, struct genl_info *info)
                 return;
         }*/
 
-        if (skb->len >= NLMSG_SPACE(0)) {
+        if (skb->len >= NLMSG_SPACE(sizeof(struct genlmsghdr) + sizeof(struct nlattr))) {
+                unsigned int attr_len;
+
                 nlh = nlmsg_hdr(skb);
+                if (nlh->nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN + NLA_HDRLEN ||
+                    nlh->nlmsg_len > skb->len)
+                        return HANS_ERROR;
                 genlhdr = nlmsg_data(nlh);
                 nla = genlmsg_data(genlhdr);
+                attr_len = nlmsg_attrlen(nlh, GENL_HDRLEN);
+                if (nla->nla_len < NLA_HDRLEN || nla->nla_len > attr_len)
+                        return HANS_ERROR;
 
                 if (nla->nla_type == HANS_ATTR_MSG_GENL) {
                         len = NLA_PAYLOAD(nla->nla_len);

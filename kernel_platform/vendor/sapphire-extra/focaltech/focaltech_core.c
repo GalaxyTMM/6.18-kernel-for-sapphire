@@ -1689,28 +1689,27 @@ static void fts_ts_panel_notifier_callback(enum panel_event_notifier_tag tag,
 	case DRM_PANEL_EVENT_UNBLANK:
 		if (!notification->notif_data.early_trigger)
 			return;
-		FTS_INFO("%s: FB_BLANK_UNBLANK", __func__);
-		if (!ts_data->suspended)
+		if (!ts_data->ts_workqueue)
 			return;
-		FTS_INFO("%s: FB_BLANK_UNBLANK, resume function will be called", __func__);
-		flush_workqueue(ts_data->ts_workqueue);
+		FTS_INFO("%s: FB_BLANK_UNBLANK, queueing resume", __func__);
+		cancel_work(&ts_data->suspend_work);
 		queue_work(ts_data->ts_workqueue, &ts_data->resume_work);
 		break;
 	case DRM_PANEL_EVENT_BLANK:
 		if (!notification->notif_data.early_trigger)
 			return;
-		cancel_work_sync(&fts_data->resume_work);
-		fts_ts_suspend(ts_data->dev);
+		if (!ts_data->ts_workqueue)
+			return;
+		cancel_work(&ts_data->resume_work);
+		queue_work(ts_data->ts_workqueue, &ts_data->suspend_work);
 		break;
 	case DRM_PANEL_EVENT_BLANK_LP:
 		if (notification->notif_data.early_trigger)
 			return;
-		FTS_INFO("%s: FB_BLANK %s", __func__, "POWER DOWN");
-		if (ts_data->suspended)
+		if (!ts_data->ts_workqueue)
 			return;
-		FTS_INFO("%s: FB_BLANK %s, suspend function will be called", __func__,
-				 (notification->notif_type == DRM_PANEL_EVENT_BLANK_LP) ? "POWER DOWN" : "LP");
-		flush_workqueue(ts_data->ts_workqueue);
+		FTS_INFO("%s: FB_BLANK POWER DOWN, queueing suspend", __func__);
+		cancel_work(&ts_data->resume_work);
 		queue_work(ts_data->ts_workqueue, &ts_data->suspend_work);
 		break;
 	default:
