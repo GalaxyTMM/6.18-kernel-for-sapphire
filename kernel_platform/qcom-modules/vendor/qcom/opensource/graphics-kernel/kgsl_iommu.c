@@ -277,6 +277,9 @@ static int _iopgtbl_unmap(struct kgsl_iommu_pt *pt, u64 gpuaddr, size_t size)
 {
 	int ret = 0;
 
+	if (!pt->pgtbl_ops || !pt->pgtbl_ops->unmap_pages)
+		return -EINVAL;
+
 	ret = _iopgtbl_unmap_pages(pt, gpuaddr, size);
 	if (ret)
 		return ret;
@@ -313,6 +316,9 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	u64 addr = gpuaddr;
 	int ret, i;
 
+	if (!ops || !ops->map_pages)
+		return 0;
+
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		size_t size = sg->length;
 		phys_addr_t phys = sg_phys(sg);
@@ -321,11 +327,12 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 			size_t pgcount = size / PAGE_SIZE;
 			size_t map_mapped = 0;
 
+			if (!pgcount)
+				goto err_unmap;
+
 			ret = ops->map_pages(ops, addr, phys, PAGE_SIZE, pgcount, prot, GFP_KERNEL, &map_mapped);
-			if (ret) {
-				_iopgtbl_unmap(pt, gpuaddr, mapped);
-				return 0;
-			}
+			if (ret || !map_mapped || map_mapped > size)
+				goto err_unmap;
 
 			phys += map_mapped;
 			mapped += map_mapped;
@@ -335,6 +342,11 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	}
 
 	return mapped;
+
+err_unmap:
+	if (mapped)
+		_iopgtbl_unmap(pt, gpuaddr, mapped);
+	return 0;
 }
 
 

@@ -7574,8 +7574,9 @@ int dsi_panel_post_switch(struct dsi_panel *panel)
 
 int dsi_panel_enable(struct dsi_panel *panel)
 {
-	pr_err("k618_disp: panel enable\n");
 	int rc = 0;
+
+	pr_debug("k618_disp: panel enable\n");
 
 	if (!panel) {
 		DSI_ERR("Invalid params\n");

@@ -8821,9 +8821,10 @@ static void dsi_display_unregister_error_handler(struct dsi_display *display)
 
 int dsi_display_prepare(struct dsi_display *display)
 {
-	pr_err("k618_disp: prepare\n");
 	int rc = 0;
 	struct dsi_display_mode *mode;
+
+	pr_debug("k618_disp: prepare\n");
 
 	if (!display) {
 		DSI_ERR("Invalid params\n");
@@ -9272,9 +9273,10 @@ static void dsi_display_panel_id_notification(struct dsi_display *display)
 
 int dsi_display_enable(struct dsi_display *display)
 {
-	pr_err("k618_disp: display enable\n");
 	int rc = 0;
 	struct dsi_display_mode *mode;
+
+	pr_debug("k618_disp: display enable\n");
 
 	if (!display || !display->panel) {
 		DSI_ERR("Invalid params\n");
