@@ -80,19 +80,13 @@ static struct page *page_pool_remove(struct ux_page_pool *pool, int mt)
 	struct page *page;
 	unsigned long flags;
 	bool need_fill;
-	int orig_mt = mt;
 
 	spin_lock_irqsave(&pool->lock, flags);
 	page = list_first_entry_or_null(&pool->items[mt], struct page, lru);
-	if (!page) {
-		mt = (mt + 1) % POOL_MIGRATETYPE_TYPES_SIZE;
-		page = list_first_entry_or_null(&pool->items[mt], struct page, lru);
-	}
 	if (page) {
 		pool->count[mt]--;
 		list_del(&page->lru);
-		need_fill = (pool->count[mt] < pool->low[mt]) ||
-			    (pool->count[orig_mt] < pool->low[orig_mt]);
+		need_fill = (pool->count[mt] < pool->low[mt]);
 	} else {
 		need_fill = true;
 	}
@@ -178,8 +172,13 @@ static struct ux_page_pool *ux_page_pool_create(gfp_t gfp_mask,
 	pool->order = order;
 	spin_lock_init(&pool->lock);
 	for (i = 0; i < POOL_MIGRATETYPE_TYPES_SIZE; i++) {
-		pool->high[i] = (nr_pages / POOL_MIGRATETYPE_TYPES_SIZE) >> order;
-		pool->low[i] = pool->high[i] / 2;
+		if (i == POOL_MIGRATETYPE_MOVABLE) {
+			pool->high[i] = (nr_pages / POOL_MIGRATETYPE_TYPES_SIZE) >> order;
+			pool->low[i] = pool->high[i] / 2;
+		} else {
+			pool->high[i] = 0;
+			pool->low[i] = 0;
+		}
 		INIT_LIST_HEAD(&pool->items[i]);
 	}
 	return pool;
@@ -218,15 +217,20 @@ static void get_page_from_uxmempool(void *data, gfp_t gfp_mask, int order,
 				    struct page **p_page)
 {
 	struct page *page = NULL;
+	int pool_mt;
 
 	if (likely((unsigned int)order >= NUM_ORDERS) ||
 	    in_interrupt() ||
 	    (gfp_mask & (__GFP_DMA32 | __GFP_DMA | __GFP_HIGHMEM | __GFP_COMP | __GFP_ACCOUNT)))
 		return;
+	/* Pool pages are allocated with GFP_HIGHUSER (__GFP_MOVABLE): never hand them to unmovable callers. */
+	if (migratetype != MIGRATE_MOVABLE || !(gfp_mask & __GFP_MOVABLE))
+		return;
 	if (!current_is_key_task())
 		return;
 
-	page = ux_alloc_from_pool(order, migratetype);
+	pool_mt = POOL_MIGRATETYPE_MOVABLE;
+	page = ux_alloc_from_pool(order, pool_mt);
 	if (!page)
 		return;
 
@@ -263,14 +267,17 @@ static ssize_t ux_page_pool_write(struct file *file, const char __user *buff,
 		high_0 = min_t(int, high_0, (SZ_64M >> PAGE_SHIFT));
 		high_1 = min_t(int, high_1, (SZ_16M >> PAGE_SHIFT));
 		for (i = 0; i < POOL_MIGRATETYPE_TYPES_SIZE; i++) {
+			int h0 = (i == POOL_MIGRATETYPE_MOVABLE) ? (high_0 / POOL_MIGRATETYPE_TYPES_SIZE) : 0;
+			int h1 = (i == POOL_MIGRATETYPE_MOVABLE) ? (high_1 / POOL_MIGRATETYPE_TYPES_SIZE) : 0;
+
 			spin_lock_irqsave(&pools[0]->lock, flags);
-			pools[0]->high[i] = high_0 / POOL_MIGRATETYPE_TYPES_SIZE;
-			pools[0]->low[i] = pools[0]->high[i] / 2;
+			pools[0]->high[i] = h0;
+			pools[0]->low[i] = h0 / 2;
 			spin_unlock_irqrestore(&pools[0]->lock, flags);
 
 			spin_lock_irqsave(&pools[1]->lock, flags);
-			pools[1]->high[i] = high_1 / POOL_MIGRATETYPE_TYPES_SIZE;
-			pools[1]->low[i] = pools[1]->high[i] / 2;
+			pools[1]->high[i] = h1;
+			pools[1]->low[i] = h1 / 2;
 			spin_unlock_irqrestore(&pools[1]->lock, flags);
 		}
 		return len;

@@ -18,65 +18,98 @@
 #include <linux/swap.h>
 #include <linux/vmstat.h>
 #include <linux/ktime.h>
-#include <linux/percpu.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <trace/hooks/vmscan.h>
 #include <soc/oplus/boot/boot_mode.h>
 
 struct hi_reclaim_stat {
-	u64 start_ns;
 	u64 count;
 	u64 total_ns;
 	u64 max_ns;
 };
 
-static DEFINE_PER_CPU(struct hi_reclaim_stat, hi_reclaim_pcpu);
+struct hi_reclaim_inflight {
+	pid_t pid;
+	u64 start_ns;
+};
+
+#define HI_RECLAIM_SLOTS 64
+
+static struct hi_reclaim_stat hi_reclaim_totals;
+static struct hi_reclaim_inflight hi_reclaim_tasks[HI_RECLAIM_SLOTS];
+static DEFINE_SPINLOCK(hi_reclaim_lock);
 static struct proc_dir_entry *hi_dir;
 static atomic_t hi_enable = ATOMIC_INIT(1);
 static atomic_t hi_para_tuning = ATOMIC_INIT(0);
 
 static void hi_direct_reclaim_begin(void *unused, int *prio)
 {
+	unsigned long flags;
+	pid_t pid = current->pid;
+	int i, free_slot = -1;
+
 	if (!atomic_read(&hi_enable))
 		return;
-	this_cpu_write(hi_reclaim_pcpu.start_ns, ktime_get_ns());
+	spin_lock_irqsave(&hi_reclaim_lock, flags);
+	for (i = 0; i < HI_RECLAIM_SLOTS; i++) {
+		if (hi_reclaim_tasks[i].pid == pid) {
+			hi_reclaim_tasks[i].start_ns = ktime_get_ns();
+			spin_unlock_irqrestore(&hi_reclaim_lock, flags);
+			return;
+		}
+		if (free_slot < 0 && !hi_reclaim_tasks[i].pid)
+			free_slot = i;
+	}
+	if (free_slot >= 0) {
+		hi_reclaim_tasks[free_slot].pid = pid;
+		hi_reclaim_tasks[free_slot].start_ns = ktime_get_ns();
+	}
+	spin_unlock_irqrestore(&hi_reclaim_lock, flags);
 }
 
 static void hi_direct_reclaim_end(void *unused, int prio)
 {
-	u64 start, delta;
-	struct hi_reclaim_stat *s;
+	unsigned long flags;
+	pid_t pid = current->pid;
+	u64 now, start = 0, delta;
+	int i;
 
 	if (!atomic_read(&hi_enable))
 		return;
-	start = this_cpu_read(hi_reclaim_pcpu.start_ns);
-	if (!start)
-		return;
-	this_cpu_write(hi_reclaim_pcpu.start_ns, 0);
-	delta = ktime_get_ns() - start;
-	s = this_cpu_ptr(&hi_reclaim_pcpu);
-	s->count++;
-	s->total_ns += delta;
-	if (delta > s->max_ns)
-		s->max_ns = delta;
+	now = ktime_get_ns();
+	spin_lock_irqsave(&hi_reclaim_lock, flags);
+	for (i = 0; i < HI_RECLAIM_SLOTS; i++) {
+		if (hi_reclaim_tasks[i].pid == pid) {
+			start = hi_reclaim_tasks[i].start_ns;
+			hi_reclaim_tasks[i].pid = 0;
+			hi_reclaim_tasks[i].start_ns = 0;
+			break;
+		}
+	}
+	if (start && now >= start) {
+		delta = now - start;
+		hi_reclaim_totals.count++;
+		hi_reclaim_totals.total_ns += delta;
+		if (delta > hi_reclaim_totals.max_ns)
+			hi_reclaim_totals.max_ns = delta;
+	}
+	spin_unlock_irqrestore(&hi_reclaim_lock, flags);
 }
 
 static int hi_memory_info_show(struct seq_file *m, void *v)
 {
 	struct sysinfo si;
-	int cpu;
-	u64 cnt = 0, total_ns = 0, max_ns = 0;
+	unsigned long flags;
+	u64 cnt, total_ns, max_ns;
 
 	si_meminfo(&si);
 	si_swapinfo(&si);
-	for_each_possible_cpu(cpu) {
-		struct hi_reclaim_stat *s = per_cpu_ptr(&hi_reclaim_pcpu, cpu);
-
-		cnt += READ_ONCE(s->count);
-		total_ns += READ_ONCE(s->total_ns);
-		if (READ_ONCE(s->max_ns) > max_ns)
-			max_ns = READ_ONCE(s->max_ns);
-	}
+	spin_lock_irqsave(&hi_reclaim_lock, flags);
+	cnt = hi_reclaim_totals.count;
+	total_ns = hi_reclaim_totals.total_ns;
+	max_ns = hi_reclaim_totals.max_ns;
+	spin_unlock_irqrestore(&hi_reclaim_lock, flags);
 
 	seq_printf(m,
 		   "total_kb=%lu free_kb=%lu cached_kb=%lu swap_free_kb=%lu\n"
@@ -105,16 +138,13 @@ static const struct proc_ops hi_mem_ops = {
 
 static int hi_sched_latency_show(struct seq_file *m, void *v)
 {
-	int cpu;
-	u64 cnt = 0, max_ns = 0;
+	unsigned long flags;
+	u64 cnt, max_ns;
 
-	for_each_possible_cpu(cpu) {
-		struct hi_reclaim_stat *s = per_cpu_ptr(&hi_reclaim_pcpu, cpu);
-
-		cnt += READ_ONCE(s->count);
-		if (READ_ONCE(s->max_ns) > max_ns)
-			max_ns = READ_ONCE(s->max_ns);
-	}
+	spin_lock_irqsave(&hi_reclaim_lock, flags);
+	cnt = hi_reclaim_totals.count;
+	max_ns = hi_reclaim_totals.max_ns;
+	spin_unlock_irqrestore(&hi_reclaim_lock, flags);
 	seq_printf(m, "stall_events=%llu max_stall_ms=%llu\n",
 		   (unsigned long long)cnt,
 		   (unsigned long long)(max_ns / NSEC_PER_MSEC));

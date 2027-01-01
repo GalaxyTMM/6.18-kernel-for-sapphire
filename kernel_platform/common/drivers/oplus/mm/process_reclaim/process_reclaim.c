@@ -217,7 +217,7 @@ static noinline ssize_t reclaim_task(struct task_struct *task, char *buffer,
 		goto out_err;
 	}
 
-	if (type == vma_type && start != 0) {
+	if (type == vma_type && start != 0 && i < max_cnt) {
 		uvector[i].iov_base = (void*)start;
 		uvector[i].iov_len = (size_t)(end - start);
 		*last_addr = end;
@@ -236,7 +236,7 @@ out_err:
 	return ret;
 }
 
-static unsigned int scan_process_iovec(char *kbuf, size_t count,
+static ssize_t scan_process_iovec(char *kbuf, size_t count,
 		struct iovec *uvector, size_t max_cnt, unsigned long *last_addr,
 		int readahead)
 {
@@ -361,15 +361,17 @@ long process_reclaim_ioctl(struct file *file, unsigned int cmd,
 	}
 
 	iovec_size = cmd_entry.max_cnt * sizeof(struct iovec);
-	if (!access_ok((void __user *)cmd_entry.cmd, iovec_size)) {
-		pr_err("cmd is invalid\n");
+	if (!access_ok((void __user *)cmd_entry.cmd, cmd_entry.cnt) ||
+	    !cmd_entry.vec ||
+	    !access_ok((void __user *)cmd_entry.vec, iovec_size)) {
+		pr_err("cmd or vec is invalid\n");
 		return -EINVAL;
 	}
 
 	memset(cmdline, 0, PROCESS_RECLAIM_CMD_LEN);
 	if (copy_from_user(cmdline, (void __user *)cmd_entry.cmd, cmd_entry.cnt)) {
 		pr_err("copy arg failed");
-		return -ENOMEM;
+		return -EFAULT;
 	}
 
 	uvectors = vmalloc(iovec_size);
@@ -383,12 +385,18 @@ long process_reclaim_ioctl(struct file *file, unsigned int cmd,
 			cmd_entry.max_cnt, &last_addr, cmd_entry.readahead);
 	if (ret > 0) {
 		cmd_entry.last_addr = last_addr;
-		(void)copy_to_user((void __user *)cmd_entry.vec, uvectors,
-				ret * sizeof(struct iovec));
+		if (copy_to_user((void __user *)cmd_entry.vec, uvectors,
+				 ret * sizeof(struct iovec))) {
+			vfree(uvectors);
+			return -EFAULT;
+		}
 		cmd_entry.cnt = ret;
 
-		(void) copy_to_user((void __user *)arg, (void*)&cmd_entry,
-				sizeof(struct process_reclaim_cmd));
+		if (copy_to_user((void __user *)arg, (void *)&cmd_entry,
+				 sizeof(struct process_reclaim_cmd))) {
+			vfree(uvectors);
+			return -EFAULT;
+		}
 	}
 	vfree(uvectors);
 

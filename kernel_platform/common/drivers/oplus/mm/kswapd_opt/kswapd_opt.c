@@ -23,6 +23,7 @@
 #include <linux/proc_fs.h>
 #include <linux/jump_label.h>
 #include <linux/sched.h>
+#include <linux/ktime.h>
 #include <linux/string.h>
 #include <soc/oplus/boot/boot_mode.h>
 #if IS_ENABLED(CONFIG_ALLOC_ADJUST_FLAGS)
@@ -351,21 +352,28 @@ static void kswapd_load_stat_start(void *data, int nid, int zid, int order)
 	if (order >= NR_PAGE_ORDERS || order < 0)
 		return;
 
-	kswapd_start_time[order] = current->stime;
+	WRITE_ONCE(kswapd_start_time[order], ktime_get_ns());
 }
 
 static void kswapd_load_stat_end(void *data, int nid,
 		unsigned int highest_zoneidx, unsigned int alloc_order,
 		unsigned int reclaim_order)
 {
+	u64 start, now;
+
 	if (!static_branch_unlikely(&kswapd_load_stat_enable))
 		return;
 
 	if (alloc_order >= NR_PAGE_ORDERS)
 		return;
 
-	kswapd_runtime_sum[alloc_order] += current->stime -
-		kswapd_start_time[alloc_order];
+	start = READ_ONCE(kswapd_start_time[alloc_order]);
+	if (!start)
+		return;
+	WRITE_ONCE(kswapd_start_time[alloc_order], 0);
+	now = ktime_get_ns();
+	if (now >= start)
+		kswapd_runtime_sum[alloc_order] += now - start;
 }
 
 static int register_kswapd_load_stat(void)
