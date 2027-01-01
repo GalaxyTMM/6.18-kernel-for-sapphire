@@ -309,6 +309,8 @@ if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.
   --enable ARM64_MTE \
   --enable ARM64_SVE \
   --disable BLK_DEBUG_FS \
+  --enable BLK_WBT \
+  --enable BLK_WBT_MQ \
   --disable PM_DEBUG \
   --disable IOSCHED_BFQ \
   --enable STRIP_ASM_SYMS \
@@ -357,6 +359,8 @@ REQUIRED_CFGS=(
   CONFIG_LRU_GEN_ENABLED
   CONFIG_TCP_CONG_BBR
   CONFIG_DEFAULT_BBR
+  CONFIG_BLK_WBT
+  CONFIG_BLK_WBT_MQ
   CONFIG_RELR
   CONFIG_BLK_DEV_INITRD
   CONFIG_RD_GZIP
