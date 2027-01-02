@@ -162,7 +162,7 @@ jobs:
             --vdlkm-img ws/kernel_platform/out-sapphire/vendor_dlkm.img
       - uses: actions/upload-artifact@v4
         with:
-          name: FirstKernel-6.18-${{ matrix.variant }}-sapphire
+          name: Galaxys-6.18-kernel-${{ matrix.variant }}
           path: |
             ws/kernel_platform/out-release/*.zip
             ws/kernel_platform/out-release/oplus-stage2-modules.tar.gz

@@ -161,7 +161,10 @@ python3 "$CI_ROOT/scripts/anti_edl_gate.py" \
   --image "$OUT/arch/arm64/boot/Image" \
   --stage1-tar "$W/stage1_modules.tar.gz" \
   --vdlkm-img "$W/vendor_dlkm.img"
-ZIP="FirstKernel-${KREL%%-*}-${VL}-sapphire-$(date -u +%Y%m%d).zip"
+case "$VARIANT" in
+  sukisu) ZIP="Galaxy's-6.18-kernel-SukiSu.zip" ;;
+  *)      ZIP="Galaxy's-6.18-kernel-${VL}.zip" ;;
+esac
 rm -f "$OUTD/$ZIP"; (cd "$AK" && zip -qr9 "$OUTD/$ZIP" . -x '*.git*')
 (cd "$OUTD" && sha256sum "$ZIP" | tee -a SHA256SUMS)
 echo "=== DONE: $OUTD/$ZIP ==="
