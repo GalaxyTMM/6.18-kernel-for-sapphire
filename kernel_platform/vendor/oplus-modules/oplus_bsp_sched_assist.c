@@ -47,7 +47,11 @@ static uid_t fg_uids[SA_MAX_FG_UIDS];
 static unsigned int fg_uid_cnt;
 static DEFINE_SPINLOCK(fg_uid_lock);
 
-static int g_sa_enabled = 1;
+/* Disabled by default: live A/B testing on ColorOS 17 (SM6225 / 6.18) proved
+ * sa_uclamp_eff_get() causes SystemUI/StatusBar/NotificationShade to vanish
+ * within <50s (and WhatsApp blank frames). Keep procfs/exports intact.
+ */
+static int g_sa_enabled = 0;
 static bool sa_uclamp_hook_registered;
 static unsigned int g_ux_min_uclamp = 160; /* 120 Hz UI/RenderThread floor (0..1024) */
 static unsigned int g_ux_sf_uclamp = 256;  /* 120 Hz compositor floor (SF/composer/RenderEngine) */
@@ -739,7 +743,7 @@ static int __init oplus_sched_assist_init(void)
 	ret = register_trace_android_rvh_uclamp_eff_get(sa_uclamp_eff_get, NULL);
 	if (!ret) {
 		sa_uclamp_hook_registered = true;
-		oplus_fbg_set_sa_owns_uclamp(true);
+		oplus_fbg_set_sa_owns_uclamp(READ_ONCE(g_sa_enabled) != 0);
 	} else {
 		pr_warn("uclamp_eff_get hook unavailable: %d\n", ret);
 	}
