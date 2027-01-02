@@ -21,9 +21,9 @@ on:
         type: choice
         options: [thin, full]
       localversion:
-        description: "Kernel LOCALVERSION (empty = the tree's)"
+        description: "Kernel LOCALVERSION (empty = -android17-GalaxyTMM)"
         required: false
-        default: ""
+        default: "-android17-GalaxyTMM"
         type: string
       reuse_gki_run_id:
         description: "Optional run ID to reuse out-gki-<variant> artifact (empty = build fresh)"
